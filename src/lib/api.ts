@@ -215,6 +215,7 @@ export interface ApprovedQuotation {
     spec?: string | null;
     volume: number;
     unit: string;
+    unit_price?: number;
     total_price: number;
   }[];
 }
@@ -602,13 +603,13 @@ export async function submitDailyLog(params: {
 
     const uploadedPaths: string[] = [];
     for (let i = 0; i < params.photoUris.length; i++) {
-      const uri = params.photoUris[i];
+      const file = new File(params.photoUris[i]);
+      const base64 = await file.base64();
+      const bytes = base64ToArrayBuffer(base64);
       const path = `${params.projectId}/${user.id}/log_${Date.now()}_${i}.jpg`;
-      const resp = await fetch(uri);
-      const blob = await resp.blob();
       const { error: upErr } = await supabase.storage
         .from('project-photos')
-        .upload(path, blob, { contentType: 'image/jpeg' });
+        .upload(path, bytes, { contentType: 'image/jpeg' });
       if (upErr) throw upErr;
       uploadedPaths.push(path);
     }
@@ -628,7 +629,13 @@ export async function submitDailyLog(params: {
     });
     if (error) throw error;
   } catch (e) {
-    throw new Error(friendlyError(e, 'Gagal mengirim laporan harian.'));
+    const raw =
+      e instanceof Error
+        ? e.message
+        : ((e as { message?: string })?.message ?? '');
+    throw new Error(
+      raw || friendlyError(e, 'Gagal mengirim laporan harian.'),
+    );
   }
 }
 

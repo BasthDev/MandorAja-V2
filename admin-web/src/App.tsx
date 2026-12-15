@@ -49,8 +49,10 @@ interface ProfileRow {
 interface DailyLogRow {
   id: string;
   project_id: string;
+  mandor_id: string | null;
   notes: string;
-  progress_percent: number;
+  progress_percentage: number;
+  photo_paths?: string[] | null;
   created_at: string;
 }
 
@@ -162,7 +164,7 @@ export default function App() {
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         supabase.from('quotations').select('*').order('created_at', { ascending: false }),
-        supabase.from('daily_logs').select('*').order('created_at', { ascending: false }),
+        supabase.from('project_logs').select('*').order('created_at', { ascending: false }),
       ]);
       if (projData) setProjects(projData as ProjectRow[]);
       if (profData) setUsers(profData as ProfileRow[]);
@@ -173,16 +175,35 @@ export default function App() {
     }
   };
 
+  const verifyAdmin = async (s: Session | null) => {
+    if (!supabase || !s) {
+      setSession(null);
+      setAuthChecking(false);
+      return;
+    }
+    const { data } = await supabase
+      .from('profiles')
+      .select('role, is_active')
+      .eq('id', s.user.id)
+      .maybeSingle();
+    if (!data || data.role !== 'admin' || data.is_active !== true) {
+      await supabase.auth.signOut();
+      setSession(null);
+      setAuthError('Akun ini bukan Admin atau tidak aktif.');
+      setAuthChecking(false);
+      return;
+    }
+    setSession(s);
+    setAuthChecking(false);
+    fetchData();
+  };
+
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthChecking(false);
-      if (data.session) fetchData();
-    });
+    supabase.auth.getSession().then(({ data }) => verifyAdmin(data.session));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      if (newSession) fetchData();
+      if (newSession) verifyAdmin(newSession);
+      else setSession(null);
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -895,7 +916,7 @@ export default function App() {
                         />
                         <div className="flex items-center justify-between text-xs mb-1">
                           <span className="font-bold text-rose-600">
-                            Progres {log.progress_percent}%
+                            Progres {log.progress_percentage}%
                           </span>
                           <span className="text-slate-400">
                             {new Date(log.created_at).toLocaleDateString('id-ID')}

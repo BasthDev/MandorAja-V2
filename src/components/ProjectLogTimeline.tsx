@@ -1,16 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
-  FlatList,
   Image,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import PhotoViewer from './PhotoViewer';
 import { Colors } from '../lib/theme';
 import { fetchDailyLogs, getProfileNames, getSignedPhotoUrls } from '../lib/api';
 
@@ -22,8 +19,6 @@ interface LogEntry {
   createdAt: string;
   photoUrls: string[];
 }
-
-const { width: SCREEN_W } = Dimensions.get('window');
 
 function formatDate(raw: string): string {
   const d = new Date(raw);
@@ -137,42 +132,12 @@ export default function ProjectLogTimeline({ projectId }: { projectId: string })
         })}
       </View>
 
-      <Modal
+      <PhotoViewer
+        urls={viewer?.urls ?? []}
+        index={viewer?.index ?? 0}
         visible={viewer !== null}
-        transparent={false}
-        animationType="fade"
-        onRequestClose={() => setViewer(null)}
-      >
-        <View style={styles.viewerBg}>
-          <Pressable style={styles.viewerClose} onPress={() => setViewer(null)}>
-            <Ionicons name="close" size={28} color="#fff" />
-          </Pressable>
-          {viewer ? (
-            <FlatList
-              data={viewer.urls}
-              keyExtractor={(u) => u}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              initialScrollIndex={viewer.index}
-              getItemLayout={(_, i) => ({
-                length: SCREEN_W,
-                offset: SCREEN_W * i,
-                index: i,
-              })}
-              renderItem={({ item }) => (
-                <View style={{ width: SCREEN_W, flex: 1, justifyContent: 'center' }}>
-                  <Image
-                    source={{ uri: item }}
-                    style={styles.viewerImage}
-                    resizeMode="contain"
-                  />
-                </View>
-              )}
-            />
-          ) : null}
-        </View>
-      </Modal>
+        onClose={() => setViewer(null)}
+      />
     </View>
   );
 }
@@ -305,26 +270,5 @@ const styles = StyleSheet.create({
   date: {
     fontSize: 12,
     color: '#9CA3AF',
-  },
-  viewerBg: {
-    flex: 1,
-    backgroundColor: '#000',
-    justifyContent: 'center',
-  },
-  viewerClose: {
-    position: 'absolute',
-    top: 50,
-    right: 20,
-    zIndex: 10,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  viewerImage: {
-    width: '100%',
-    height: '100%',
   },
 });

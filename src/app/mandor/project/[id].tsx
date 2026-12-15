@@ -16,6 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from '../../../components/GradientHeader';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
+import PhotoViewer from '../../../components/PhotoViewer';
 import { Colors } from '../../../lib/theme';
 import {
   PROJECT_STATUS_LABEL,
@@ -54,6 +55,7 @@ export default function MandorProjectDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [project, setProject] = React.useState<Project | null>(null);
   const [photoUrls, setPhotoUrls] = React.useState<string[]>([]);
+  const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -255,8 +257,8 @@ export default function MandorProjectDetailScreen() {
   const handleSubmitLog = async () => {
     if (!project) return;
     const pct = Math.min(100, Math.max(0, Number(progressPercent) || 0));
-    if (!logNotes.trim()) {
-      Alert.alert('Validasi', 'Catatan progres lapangan wajib diisi.');
+    if (logNotes.trim().length < 3) {
+      Alert.alert('Validasi', 'Catatan progres lapangan minimal 3 karakter.');
       return;
     }
     setSubmitting(true);
@@ -287,6 +289,17 @@ export default function MandorProjectDetailScreen() {
         onPress: async () => {
           setSubmitting(true);
           try {
+            // Insert log 100% dulu — trigger project_logs mewajibkan status in_progress
+            try {
+              await submitDailyLog({
+                projectId: project.id,
+                notes: 'Proyek ditandai selesai. Pekerjaan 100% rampung.',
+                progressPercent: 100,
+                photoUris: [],
+              });
+            } catch (logErr) {
+              console.warn('Auto log gagal:', logErr);
+            }
             await updateProjectStatus(project.id, 'completed');
             await loadData();
           } catch (e) {
@@ -333,16 +346,42 @@ export default function MandorProjectDetailScreen() {
         {/* Info Proyek */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Informasi Proyek</Text>
-          <Text style={styles.label}>Kategori: {project.category}</Text>
-          <Text style={styles.label}>Alamat: {project.address}</Text>
+
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Kategori</Text>
+            <Text style={styles.infoValue}>{project.category}</Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Alamat</Text>
+            <Text style={styles.infoValue}>{project.address}</Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Koordinat</Text>
+            <Text style={styles.infoValue}>
+              {project.latitude.toFixed(5)}, {project.longitude.toFixed(5)}
+            </Text>
+          </View>
+
+          <View style={styles.divider} />
+          <Text style={styles.descLabel}>Deskripsi</Text>
           <Text style={styles.desc}>{project.description}</Text>
 
           {photoUrls.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
-              {photoUrls.map((url, idx) => (
-                <Image key={idx} source={{ uri: url }} style={styles.thumb} />
-              ))}
-            </ScrollView>
+            <>
+              <View style={styles.divider} />
+              <Text style={styles.descLabel}>Foto Survei ({photoUrls.length})</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                {photoUrls.map((url, idx) => (
+                  <Pressable key={idx} onPress={() => setViewerIndex(idx)}>
+                    <Image source={{ uri: url }} style={styles.thumb} />
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </>
           )}
 
           {hasSubmittedRab && (
@@ -350,7 +389,8 @@ export default function MandorProjectDetailScreen() {
               onPress={() => router.push(`/mandor/project/rab/${project.id}`)}
               style={styles.lihatRabBtn}
             >
-              <Text style={styles.lihatRabText}>Lihat RAB →</Text>
+              <Text style={styles.lihatRabText}>Lihat Rincian RAB</Text>
+              <Ionicons name="chevron-forward" size={16} color={Colors.darkNavy} />
             </Pressable>
           )}
         </View>
@@ -636,6 +676,13 @@ export default function MandorProjectDetailScreen() {
           </ScrollView>
         </View>
       </Modal>
+
+      <PhotoViewer
+        urls={photoUrls}
+        index={viewerIndex ?? 0}
+        visible={viewerIndex !== null}
+        onClose={() => setViewerIndex(null)}
+      />
     </View>
   );
 }
@@ -671,7 +718,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: Colors.darkNavy, marginBottom: 8 },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: Colors.darkNavy, marginBottom: 12 },
   fieldLabel: { fontSize: 12, fontWeight: '600', color: Colors.darkNavy, marginBottom: 4 },
   unitChips: { gap: 6, paddingBottom: 8 },
   unitChip: {
@@ -690,7 +737,34 @@ const styles = StyleSheet.create({
   unitChipTextActive: { color: '#fff' },
   label: { fontSize: 13, color: Colors.textSecondary, marginBottom: 4 },
   desc: { fontSize: 14, color: Colors.darkNavy, lineHeight: 20, marginTop: 4 },
-  thumb: { width: 90, height: 90, borderRadius: 10, marginRight: 8 },
+  thumb: { width: 96, height: 96, borderRadius: 12, backgroundColor: '#F1F5F9' },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 8,
+  },
+  infoLabel: {
+    width: 76,
+    fontSize: 13,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  infoValue: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.darkNavy,
+  },
+  divider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 12 },
+  descLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 4,
+  },
   paperInput: { backgroundColor: '#fff', marginBottom: 10 },
   subtotalText: { fontSize: 13, fontWeight: '700', color: Colors.darkNavy, textAlign: 'right', marginBottom: 6 },
   input: {
@@ -760,14 +834,16 @@ const styles = StyleSheet.create({
   logPct: { fontSize: 13, fontWeight: '700', color: Colors.primaryRed },
   logDate: { fontSize: 12, color: Colors.textSecondary },
   lihatRabBtn: {
-    marginTop: 12,
-    paddingVertical: 10,
+    marginTop: 14,
+    paddingVertical: 11,
     paddingHorizontal: 14,
     borderRadius: 10,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
   },
   lihatRabText: { fontSize: 13, fontWeight: '700', color: Colors.darkNavy },
   rabPreviewBox: {

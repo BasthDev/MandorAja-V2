@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,16 +15,15 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from '../../../components/GradientHeader';
+import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import { Colors } from '../../../lib/theme';
 import {
   PROJECT_STATUS_LABEL,
-  type DailyLog,
   type Project,
   type RabItemInput,
 } from '../../../lib/types';
 import {
   claimProjectForSurvey,
-  fetchDailyLogs,
   fetchProjectById,
   fetchUnits,
   getSignedPhotoUrls,
@@ -32,32 +32,38 @@ import {
   updateProjectStatus,
   type UnitOption,
 } from '../../../lib/api';
+import { supabase } from '../../../lib/supabase';
 
 function formatRupiah(num: number): string {
   return 'Rp ' + Math.round(num).toLocaleString('id-ID');
 }
 
 const RAB_DIVISIONS = [
-  'Persiapan',
-  'Tanah & Pondasi',
-  'Struktur',
-  'Dinding & Plester',
-  'Lantai & Keramik',
-  'Atap & Plafon',
-  'Pengecatan',
-  'MEP',
+  'I. Persiapan',
+  'II. Tanah & Pondasi',
+  'III. Struktur',
+  'IV. Dinding & Plesteran',
+  'V. Atap & Plafon',
+  'VI. Lantai & Keramik',
+  'VII. Pintu & Jendela',
+  'VIII. MEP (Listrik & Air)',
+  'IX. Pengecatan & Finishing',
 ];
 
 export default function MandorProjectDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [project, setProject] = React.useState<Project | null>(null);
   const [photoUrls, setPhotoUrls] = React.useState<string[]>([]);
-  const [logs, setLogs] = React.useState<DailyLog[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
 
   // RAB Builder state
   const [units, setUnits] = React.useState<UnitOption[]>([]);
+  const [hasSubmittedRab, setHasSubmittedRab] = React.useState(false);
+  const [submittedRabItems, setSubmittedRabItems] = React.useState<
+    { description: string; spec?: string | null; volume: number; unit: string; total_price: number }[]
+  >([]);
+  const [showRabModal, setShowRabModal] = React.useState(false);
   const [rabItems, setRabItems] = React.useState<RabItemInput[]>([
     { description: '', volume: 1, unit: 'm2', unitPrice: 0 },
   ]);
@@ -76,8 +82,7 @@ export default function MandorProjectDetailScreen() {
         const urls = await getSignedPhotoUrls(p.photoPaths);
         setPhotoUrls(urls);
       }
-      const [daily, unitList] = await Promise.all([fetchDailyLogs(id), fetchUnits()]);
-      setLogs(daily);
+      const unitList = await fetchUnits();
       setUnits(unitList);
     } catch (e) {
       Alert.alert('Error', e instanceof Error ? e.message : 'Gagal memuat proyek');
@@ -87,8 +92,45 @@ export default function MandorProjectDetailScreen() {
   }, [id]);
 
   React.useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let active = true;
+    if (!id) return;
+    (async () => {
+      try {
+        const p = await fetchProjectById(id);
+        if (!active) return;
+        setProject(p);
+        if (p?.photoPaths?.length) {
+          const urls = await getSignedPhotoUrls(p.photoPaths);
+          if (active) setPhotoUrls(urls);
+        }
+        const [unitList, existingQ] = await Promise.all([
+          fetchUnits(),
+          supabase
+            .from('quotations')
+            .select('id, items')
+            .eq('project_id', id)
+            .order('version', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
+        if (!active) return;
+        setUnits(unitList);
+        setHasSubmittedRab(Boolean(existingQ.data));
+        if (existingQ.data && Array.isArray(existingQ.data.items)) {
+          setSubmittedRabItems(existingQ.data.items);
+        }
+      } catch (e) {
+        if (active) {
+          Alert.alert('Error', e instanceof Error ? e.message : 'Gagal memuat proyek');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [id]);
 
   const handleClaimSurvey = async () => {
     if (!project) return;
@@ -106,6 +148,47 @@ export default function MandorProjectDetailScreen() {
 
   const handleAddRabRow = () => {
     setRabItems((prev) => [...prev, { description: '', volume: 1, unit: 'm2', unitPrice: 0 }]);
+  };
+
+  const handlePrefillDemoRab = () => {
+    setRabItems([
+      {
+        division: 'I. Persiapan',
+        description: '[I. Persiapan] Pembersihan & pasang bowplank',
+        spec: 'Area teras 4x3m',
+        costType: 'borongan',
+        volume: 12,
+        unit: 'm2',
+        unitPrice: 25000,
+      },
+      {
+        division: 'II. Tanah & Pondasi',
+        description: '[II. Tanah & Pondasi] Galian & pondasi batu kali',
+        spec: 'Campuran 1 PC : 4 PP',
+        costType: 'borongan',
+        volume: 2,
+        unit: 'm3',
+        unitPrice: 950000,
+      },
+      {
+        division: 'VI. Lantai & Keramik',
+        description: '[VI. Lantai & Keramik] Cor lantai + pasang keramik teras',
+        spec: 'Keramik anti-slip 40x40',
+        costType: 'borongan',
+        volume: 12,
+        unit: 'm2',
+        unitPrice: 185000,
+      },
+      {
+        division: 'V. Atap & Plafon',
+        description: '[V. Atap & Plafon] Rangka baja ringan + atap spandek',
+        spec: 'Spandek pasir 0.35mm',
+        costType: 'borongan',
+        volume: 12,
+        unit: 'm2',
+        unitPrice: 160416,
+      },
+    ]);
   };
 
   const handleRemoveRabRow = (index: number) => {
@@ -126,7 +209,8 @@ export default function MandorProjectDetailScreen() {
     setSubmitting(true);
     try {
       await submitProjectRab(project.id, valid);
-      Alert.alert('RAB Terkirim', 'RAB berhasil dikirim ke Client untuk ditinjau.');
+      setHasSubmittedRab(true);
+      Alert.alert('RAB Terkirim', 'RAB berhasil dikirim ke Admin untuk direview & penetapan harga jasa.');
       await loadData();
     } catch (e) {
       Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal mengirim RAB');
@@ -135,15 +219,37 @@ export default function MandorProjectDetailScreen() {
     }
   };
 
-  const handlePickLogPhotos = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.7,
-    });
-    if (!res.canceled) {
-      setLogPhotos((prev) => [...prev, ...res.assets.map((a) => a.uri)]);
-    }
+  const handlePickLogPhotos = () => {
+    Alert.alert('Pilih Foto Progres', 'Ambil foto dari:', [
+      {
+        text: 'Kamera',
+        onPress: async () => {
+          const perm = await ImagePicker.requestCameraPermissionsAsync();
+          if (!perm.granted) {
+            Alert.alert('Izin Diperlukan', 'Izin kamera diperlukan untuk mengambil foto.');
+            return;
+          }
+          const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
+          if (!res.canceled && res.assets[0]) {
+            setLogPhotos((prev) => [...prev, res.assets[0].uri]);
+          }
+        },
+      },
+      {
+        text: 'Galeri',
+        onPress: async () => {
+          const res = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            allowsMultipleSelection: true,
+            quality: 0.7,
+          });
+          if (!res.canceled) {
+            setLogPhotos((prev) => [...prev, ...res.assets.map((a) => a.uri)]);
+          }
+        },
+      },
+      { text: 'Batal', style: 'cancel' },
+    ]);
   };
 
   const handleSubmitLog = async () => {
@@ -238,6 +344,15 @@ export default function MandorProjectDetailScreen() {
               ))}
             </ScrollView>
           )}
+
+          {hasSubmittedRab && (
+            <Pressable
+              onPress={() => router.push(`/mandor/project/rab/${project.id}`)}
+              style={styles.lihatRabBtn}
+            >
+              <Text style={styles.lihatRabText}>Lihat RAB →</Text>
+            </Pressable>
+          )}
         </View>
 
         {/* Aksi: Klaim Survei */}
@@ -260,9 +375,25 @@ export default function MandorProjectDetailScreen() {
         )}
 
         {/* Aksi: RAB Builder */}
-        {project.status === 'negotiating' && (
+        {project.status === 'negotiating' && hasSubmittedRab && (
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Penyusunan RAB</Text>
+            <Text style={styles.sectionTitle}>RAB Sudah Dikirim</Text>
+            <Text style={styles.desc}>
+              RAB untuk proyek ini sudah dikirim ke Admin dan tidak dapat dikirim ulang. Menunggu review Admin & persetujuan Client.
+            </Text>
+          </View>
+        )}
+
+        {project.status === 'negotiating' && !hasSubmittedRab && (
+          <View style={styles.card}>
+            <View style={styles.rabRowHeader}>
+              <Text style={styles.sectionTitle}>Penyusunan RAB</Text>
+              <Pressable onPress={handlePrefillDemoRab}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.primaryRed }}>
+                  + Isi Contoh RAB
+                </Text>
+              </Pressable>
+            </View>
             {rabItems.map((item, idx) => (
               <View key={idx} style={styles.rabRow}>
                 <View style={styles.rabRowHeader}>
@@ -295,12 +426,40 @@ export default function MandorProjectDetailScreen() {
                 </ScrollView>
                 <PaperInput
                   mode="outlined"
-                  label="Uraian Pekerjaan (Divisi & Detail)"
-                  placeholder="Contoh: [Dinding] Pasang Bata Merah + Plester"
+                  label="Uraian Pekerjaan"
+                  placeholder="Contoh: Pasangan Pondasi Batu Kali"
+                  multiline
                   value={item.description}
                   onChangeText={(t) => handleUpdateRabRow(idx, { description: t })}
                   style={styles.paperInput}
                 />
+                <PaperInput
+                  mode="outlined"
+                  label="Spesifikasi Singkat (RKS / Mutu)"
+                  placeholder="Contoh: Campuran 1 PC : 4 PP / Mutu K-225"
+                  multiline
+                  value={item.spec ?? ''}
+                  onChangeText={(t) => handleUpdateRabRow(idx, { spec: t })}
+                  style={styles.paperInput}
+                />
+
+                <Text style={styles.fieldLabel}>Tipe Biaya</Text>
+                <View style={[styles.rowInputs, { marginBottom: 10 }]}>
+                  {(['borongan', 'material', 'upah'] as const).map((ct) => {
+                    const active = (item.costType ?? 'borongan') === ct;
+                    return (
+                      <Pressable
+                        key={ct}
+                        onPress={() => handleUpdateRabRow(idx, { costType: ct })}
+                        style={[styles.unitChip, active && styles.unitChipActive, { flex: 1, alignItems: 'center' }]}
+                      >
+                        <Text style={[styles.unitChipText, active && styles.unitChipTextActive]}>
+                          {ct === 'borongan' ? 'Borongan' : ct === 'material' ? 'Material' : 'Upah'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
 
                 <View style={styles.rowInputs}>
                   <View style={{ flex: 1 }}>
@@ -328,7 +487,8 @@ export default function MandorProjectDetailScreen() {
                 </View>
 
                 <Text style={styles.subtotalText}>
-                  Subtotal: {formatRupiah(item.volume * item.unitPrice)}
+                  Subtotal: {formatRupiah(item.volume * item.unitPrice)} (
+                  {rabTotal > 0 ? (((item.volume * item.unitPrice) / rabTotal) * 100).toFixed(1) : '0.0'}%)
                 </Text>
 
                 <Text style={styles.fieldLabel}>Satuan ({item.unit})</Text>
@@ -370,9 +530,19 @@ export default function MandorProjectDetailScreen() {
               disabled={submitting}
             >
               <Text style={styles.primaryBtnText}>
-                {submitting ? 'Mengirim...' : 'Kirim RAB ke Client'}
+                {submitting ? 'Mengirim...' : 'Kirim RAB ke Admin'}
               </Text>
             </Pressable>
+          </View>
+        )}
+
+        {/* Aksi: Menunggu DP */}
+        {project.status === 'awaiting_dp' && (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Menunggu Pembayaran DP</Text>
+            <Text style={styles.desc}>
+              RAB telah disetujui Client. Menunggu Client mengunggah bukti transfer DP dan verifikasi dari Admin sebelum pengerjaan dimulai.
+            </Text>
           </View>
         )}
 
@@ -398,22 +568,27 @@ export default function MandorProjectDetailScreen() {
               style={styles.paperInput}
             />
 
-            <Pressable style={styles.outlineBtn} onPress={handlePickLogPhotos}>
-              <Text style={styles.outlineBtnText}>
-                + Pilih Foto Progres ({logPhotos.length})
-              </Text>
-            </Pressable>
+            <View style={styles.rowInputs}>
+              <Pressable
+                style={[styles.outlineBtn, { flex: 1, marginTop: 0, height: 46, justifyContent: 'center' }]}
+                onPress={handlePickLogPhotos}
+              >
+                <Text style={styles.outlineBtnText}>
+                  Foto ({logPhotos.length})
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.primaryBtn, { flex: 2, marginTop: 0, height: 46, justifyContent: 'center' }, submitting && styles.btnDisabled]}
+                onPress={handleSubmitLog}
+                disabled={submitting}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {submitting ? 'Menyimpan...' : 'Kirim Laporan'}
+                </Text>
+              </Pressable>
+            </View>
 
-            <Pressable
-              style={[styles.primaryBtn, submitting && styles.btnDisabled]}
-              onPress={handleSubmitLog}
-              disabled={submitting}
-            >
-              <Text style={styles.primaryBtnText}>
-                {submitting ? 'Menyimpan...' : 'Kirim Laporan Harian'}
-              </Text>
-            </Pressable>
-
+            <View style={styles.completeDivider} />
             <Pressable
               style={[styles.completeBtn, submitting && styles.btnDisabled]}
               onPress={handleMarkCompleted}
@@ -425,23 +600,42 @@ export default function MandorProjectDetailScreen() {
         )}
 
         {/* Riwayat Laporan Harian */}
-        {logs.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Riwayat Laporan ({logs.length})</Text>
-            {logs.map((log) => (
-              <View key={log.id} style={styles.logItem}>
-                <View style={styles.logHeader}>
-                  <Text style={styles.logPct}>{log.progressPercent}% Selesai</Text>
-                  <Text style={styles.logDate}>
-                    {new Date(log.createdAt).toLocaleDateString('id-ID')}
-                  </Text>
-                </View>
-                <Text style={styles.desc}>{log.notes}</Text>
-              </View>
-            ))}
-          </View>
-        )}
+        <ProjectLogTimeline projectId={project.id} />
       </ScrollView>
+
+      <Modal visible={showRabModal} animationType="slide" onRequestClose={() => setShowRabModal(false)}>
+        <View style={styles.container}>
+          <GradientHeader
+            title="Rincian RAB Proyek"
+            subtitle={project.title}
+            leading={
+              <Pressable onPress={() => setShowRabModal(false)} style={styles.backBtn}>
+                <Ionicons name="chevron-back" size={24} color="#fff" />
+              </Pressable>
+            }
+          />
+          <ScrollView contentContainerStyle={styles.content}>
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Daftar Item Pekerjaan</Text>
+              {submittedRabItems.length === 0 ? (
+                <Text style={styles.desc}>Belum ada item RAB.</Text>
+              ) : (
+                submittedRabItems.map((it, i) => (
+                  <View key={i} style={styles.rabPreviewRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rabPreviewTitle}>{it.description}</Text>
+                      {it.spec ? <Text style={styles.rabPreviewSpec}>{it.spec}</Text> : null}
+                    </View>
+                    <Text style={styles.rabPreviewMeta}>
+                      {it.volume} {it.unit}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -565,4 +759,36 @@ const styles = StyleSheet.create({
   logHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
   logPct: { fontSize: 13, fontWeight: '700', color: Colors.primaryRed },
   logDate: { fontSize: 12, color: Colors.textSecondary },
+  lihatRabBtn: {
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+  },
+  lihatRabText: { fontSize: 13, fontWeight: '700', color: Colors.darkNavy },
+  rabPreviewBox: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
+  },
+  rabPreviewRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingBottom: 6,
+  },
+  rabPreviewTitle: { fontSize: 12, fontWeight: '600', color: Colors.darkNavy },
+  rabPreviewSpec: { fontSize: 11, color: Colors.textSecondary },
+  rabPreviewMeta: { fontSize: 12, fontWeight: '700', color: Colors.primaryRed, marginLeft: 8 },
+  completeDivider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 14 },
 });

@@ -204,14 +204,75 @@ export async function createProjectRequest(params: {
   }
 }
 
-export async function approveQuotation(quotationId: string) {
+export interface ApprovedQuotation {
+  id: string;
+  projectId: string;
+  baseAmount: number;
+  serviceFee: number;
+  totalAmount: number;
+  items: {
+    description: string;
+    spec?: string | null;
+    volume: number;
+    unit: string;
+    total_price: number;
+  }[];
+}
+
+export async function fetchApprovedQuotationForProject(
+  projectId: string,
+): Promise<ApprovedQuotation | null> {
   try {
-    const { error } = await supabase.rpc('rpc_approve_quotation', {
+    const { data, error } = await supabase
+      .from('quotations')
+      .select('id, project_id, base_amount, service_fee, total_amount, items')
+      .eq('project_id', projectId)
+      .eq('admin_approved', true)
+      .order('version', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data) return null;
+    return {
+      id: data.id as string,
+      projectId: data.project_id as string,
+      baseAmount: Number(data.base_amount ?? 0),
+      serviceFee: Number(data.service_fee ?? 0),
+      totalAmount: Number(data.total_amount ?? 0),
+      items: Array.isArray(data.items) ? data.items : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function approveQuotation(quotationId: string, projectId?: string) {
+  try {
+    const { error: rpcErr } = await supabase.rpc('rpc_approve_quotation', {
       p_quotation_id: quotationId,
     });
-    if (error) throw error;
-  } catch (e) {
-    throw new Error(friendlyError(e, 'Gagal menyetujui RAB.'));
+    if (!rpcErr) return;
+
+    // Fallback direct update jika RPC tidak tersedia / gagal
+    const { error: qErr } = await supabase
+      .from('quotations')
+      .update({ status: 'approved' })
+      .eq('id', quotationId);
+    if (qErr) throw qErr;
+
+    if (projectId) {
+      const { error: pErr } = await supabase
+        .from('projects')
+        .update({ status: 'awaiting_dp' })
+        .eq('id', projectId);
+      if (pErr) throw pErr;
+    }
+  } catch (e: unknown) {
+    console.error('[approveQuotation] error:', e);
+    const detail =
+      e && typeof e === 'object' && 'message' in e
+        ? String((e as { message: unknown }).message)
+        : '';
+    throw new Error(detail ? `Gagal menyetujui RAB: ${detail}` : 'Gagal menyetujui RAB.');
   }
 }
 
@@ -404,37 +465,93 @@ export async function claimProjectForSurvey(projectId: string): Promise<void> {
 
 export async function submitProjectRab(
   projectId: string,
-  items: { description: string; volume: number; unit: string; unitPrice: number }[],
+  items: {
+    division?: string;
+    description: string;
+    spec?: string;
+    costType?: 'material' | 'upah' | 'borongan';
+    volume: number;
+    unit: string;
+    unitPrice: number;
+  }[],
 ): Promise<void> {
   try {
     const totalAmount = items.reduce((sum, item) => sum + item.volume * item.unitPrice, 0);
+
+    const { data: existingQ } = await supabase
+      .from('quotations')
+      .select('version')
+      .eq('project_id', projectId)
+      .order('version', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const nextVersion = existingQ?.version ? Number(existingQ.version) + 1 : 1;
+
+    const itemsJson = items.map((item) => {
+      const subtotal = item.volume * item.unitPrice;
+      const weightPercent = totalAmount > 0 ? Number(((subtotal / totalAmount) * 100).toFixed(2)) : 0;
+      return {
+        division: item.division ?? null,
+        description: item.description,
+        spec: item.spec ?? null,
+        cost_type: item.costType ?? 'borongan',
+        volume: item.volume,
+        unit: item.unit,
+        unit_price: item.unitPrice,
+        total_price: subtotal,
+        weight_percent: weightPercent,
+      };
+    });
+
+    const defaultTerminPlan = [
+      { name: 'DP Awal', percent: 30 },
+      { name: 'Termin Progres 50%', percent: 40 },
+      { name: 'Pelunasan 100%', percent: 30 },
+    ];
+
     const { data: quotation, error: qErr } = await supabase
       .from('quotations')
       .insert({
         project_id: projectId,
+        version: nextVersion,
+        items: itemsJson,
+        termin_plan: defaultTerminPlan,
+        estimated_days: 14,
         base_amount: totalAmount,
         total_amount: totalAmount,
         admin_approved: false,
-        status: 'pending',
       })
       .select('id')
       .single();
     if (qErr) throw qErr;
 
-    const rows = items.map((item) => ({
-      quotation_id: quotation.id,
-      project_id: projectId,
-      description: item.description,
-      volume: item.volume,
-      unit: item.unit,
-      unit_price: item.unitPrice,
-      total_price: item.volume * item.unitPrice,
-    }));
+    const rows = items.map((item) => {
+      const subtotal = item.volume * item.unitPrice;
+      const weightPercent = totalAmount > 0 ? Number(((subtotal / totalAmount) * 100).toFixed(2)) : 0;
+      return {
+        quotation_id: quotation.id,
+        project_id: projectId,
+        division: item.division ?? null,
+        description: item.description,
+        spec: item.spec ?? null,
+        cost_type: item.costType ?? 'borongan',
+        volume: item.volume,
+        unit: item.unit,
+        unit_price: item.unitPrice,
+        total_price: subtotal,
+        weight_percent: weightPercent,
+      };
+    });
 
     const { error: itemsErr } = await supabase.from('rab_items').insert(rows);
     if (itemsErr) throw itemsErr;
-  } catch (e) {
-    throw new Error(friendlyError(e, 'Gagal mengirim RAB proyek.'));
+  } catch (e: unknown) {
+    console.error('[submitProjectRab] error:', e);
+    const detail =
+      e && typeof e === 'object' && 'message' in e
+        ? String((e as { message: unknown }).message)
+        : String(e);
+    throw new Error(`Gagal mengirim RAB: ${detail}`);
   }
 }
 
@@ -451,9 +568,10 @@ export async function fetchDailyLogs(projectId: string): Promise<
 > {
   try {
     const { data, error } = await supabase
-      .from('daily_logs')
+      .from('project_logs')
       .select('*')
       .eq('project_id', projectId)
+      .order('progress_percentage', { ascending: false })
       .order('created_at', { ascending: false });
     if (error) throw error;
     return (data ?? []).map((row: Record<string, unknown>) => ({
@@ -461,7 +579,7 @@ export async function fetchDailyLogs(projectId: string): Promise<
       projectId: row.project_id as string,
       mandorId: (row.mandor_id as string) ?? null,
       notes: (row.notes as string) ?? '',
-      progressPercent: Number(row.progress_percent ?? 0),
+      progressPercent: Number(row.progress_percentage ?? 0),
       photoPaths: ((row.photo_paths as unknown[]) ?? []).map(String),
       createdAt: row.created_at as string,
     }));
@@ -485,23 +603,27 @@ export async function submitDailyLog(params: {
     const uploadedPaths: string[] = [];
     for (let i = 0; i < params.photoUris.length; i++) {
       const uri = params.photoUris[i];
-      const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
-      const path = `${params.projectId}/logs/${Date.now()}_${i}.${ext}`;
+      const path = `${params.projectId}/${user.id}/log_${Date.now()}_${i}.jpg`;
       const resp = await fetch(uri);
       const blob = await resp.blob();
       const { error: upErr } = await supabase.storage
         .from('project-photos')
-        .upload(path, blob, { contentType: `image/${ext}` });
-      if (!upErr) {
-        uploadedPaths.push(path);
-      }
+        .upload(path, blob, { contentType: 'image/jpeg' });
+      if (upErr) throw upErr;
+      uploadedPaths.push(path);
     }
 
-    const { error } = await supabase.from('daily_logs').insert({
+    const clientReportId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+    const { error } = await supabase.from('project_logs').insert({
+      client_report_id: clientReportId,
       project_id: params.projectId,
       mandor_id: user.id,
+      progress_percentage: params.progressPercent,
       notes: params.notes.trim(),
-      progress_percent: params.progressPercent,
       photo_paths: uploadedPaths,
     });
     if (error) throw error;
@@ -554,5 +676,23 @@ export async function fetchUnits(): Promise<UnitOption[]> {
       { code: 'unit', name: 'Unit', category: 'Material' },
       { code: 'ls', name: 'Lump Sum', category: 'Jasa' },
     ];
+  }
+}
+
+export async function getProfileNames(ids: string[]): Promise<Record<string, string>> {
+  if (ids.length === 0) return {};
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, full_name')
+      .in('id', ids);
+    if (error) throw error;
+    const map: Record<string, string> = {};
+    for (const row of data ?? []) {
+      map[row.id as string] = (row.full_name as string) ?? 'Pengguna';
+    }
+    return map;
+  } catch {
+    return {};
   }
 }

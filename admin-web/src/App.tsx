@@ -46,6 +46,14 @@ interface ProfileRow {
   created_at: string;
 }
 
+interface DailyLogRow {
+  id: string;
+  project_id: string;
+  notes: string;
+  progress_percent: number;
+  created_at: string;
+}
+
 interface QuotationRow {
   id: string;
   project_id: string;
@@ -56,6 +64,17 @@ interface QuotationRow {
   total_amount: number;
   admin_approved: boolean;
   status: string;
+  items?: {
+    division?: string | null;
+    description: string;
+    spec?: string | null;
+    cost_type?: string;
+    volume: number;
+    unit: string;
+    unit_price: number;
+    total_price: number;
+    weight_percent?: number;
+  }[];
 }
 
 const STATUS_META: Record<ProjectStatus, { label: string; badge: string }> = {
@@ -121,9 +140,11 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectRow[]>(isSupabaseConfigured ? [] : DEMO_PROJECTS);
   const [users, setUsers] = useState<ProfileRow[]>(isSupabaseConfigured ? [] : DEMO_USERS);
   const [quotations, setQuotations] = useState<QuotationRow[]>([]);
+  const [dailyLogs, setDailyLogs] = useState<DailyLogRow[]>([]);
   const [feeConfig, setFeeConfig] = useState<Record<string, { type: 'percentage' | 'flat'; value: number }>>({});
   const [loading, setLoading] = useState(false);
   const [pendingMandor, setPendingMandor] = useState<Record<string, string>>({});
+  const [selectedProject, setSelectedProject] = useState<ProjectRow | null>(null);
 
   // Auth state
   const [session, setSession] = useState<Session | null>(null);
@@ -137,14 +158,16 @@ export default function App() {
     if (!supabase) return;
     setLoading(true);
     try {
-      const [{ data: projData }, { data: profData }, { data: quotData }] = await Promise.all([
+      const [{ data: projData }, { data: profData }, { data: quotData }, { data: logData }] = await Promise.all([
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         supabase.from('quotations').select('*').order('created_at', { ascending: false }),
+        supabase.from('daily_logs').select('*').order('created_at', { ascending: false }),
       ]);
       if (projData) setProjects(projData as ProjectRow[]);
       if (profData) setUsers(profData as ProfileRow[]);
       if (quotData) setQuotations(quotData as QuotationRow[]);
+      if (logData) setDailyLogs(logData as DailyLogRow[]);
     } finally {
       setLoading(false);
     }
@@ -272,6 +295,7 @@ export default function App() {
         alert(`Gagal menerbitkan RAB: ${error.message}`);
         return;
       }
+      alert('RAB berhasil diterbitkan ke Client!');
       await fetchData();
     }
   };
@@ -519,6 +543,7 @@ export default function App() {
                       <th className="py-3 px-4">Kategori</th>
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4">Tugaskan Mandor</th>
+                      <th className="py-3 px-4">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
@@ -566,6 +591,14 @@ export default function App() {
                               </button>
                             )}
                           </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <button
+                            onClick={() => setSelectedProject(p)}
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition"
+                          >
+                            Detail
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -743,6 +776,141 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {/* Project Detail Modal */}
+      {selectedProject && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">{selectedProject.title}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {selectedProject.category} • {selectedProject.address}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedProject(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {(() => {
+              const q = quotations.find((item) => item.project_id === selectedProject.id);
+              if (!q) {
+                return (
+                  <p className="text-sm text-slate-500 py-4">
+                    Belum ada RAB yang disusun Mandor untuk proyek ini.
+                  </p>
+                );
+              }
+              return (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Rincian RAB & List Bahan
+                    </h3>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                        q.admin_approved
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-700'
+                      }`}
+                    >
+                      {q.admin_approved ? 'Sudah Diterbitkan ke Client' : 'Menunggu Review Admin'}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                          <th className="py-2.5 px-3">Uraian & Spec</th>
+                          <th className="py-2.5 px-3">Vol</th>
+                          <th className="py-2.5 px-3">Harga Satuan</th>
+                          <th className="py-2.5 px-3 text-right">Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(q.items ?? []).map((it, idx) => (
+                          <tr key={idx}>
+                            <td className="py-2.5 px-3">
+                              <p className="font-medium text-slate-900">{it.description}</p>
+                              {it.spec && <p className="text-slate-500">{it.spec}</p>}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              {it.volume} {it.unit}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              Rp {Number(it.unit_price || 0).toLocaleString('id-ID')}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
+                              Rp {Number(it.total_price || 0).toLocaleString('id-ID')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="bg-slate-50 rounded-xl p-4 space-y-1.5 text-sm">
+                    <div className="flex justify-between text-slate-600">
+                      <span>RAB Modal Mandor</span>
+                      <span>Rp {Number(q.base_amount || 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>
+                        Biaya Jasa ({q.fee_type === 'percentage' ? `${q.fee_value}%` : 'Flat'})
+                      </span>
+                      <span>Rp {Number(q.service_fee || 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    <div className="flex justify-between font-bold text-slate-900 pt-2 border-t border-slate-200 text-base">
+                      <span>Total Penawaran ke Client</span>
+                      <span className="text-rose-600">
+                        Rp {Number(q.total_amount || 0).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Log Stepper Riwayat Progres */}
+            {(() => {
+              const projLogs = dailyLogs.filter((l) => l.project_id === selectedProject.id);
+              if (projLogs.length === 0) return null;
+              return (
+                <div className="pt-4 border-t border-slate-100">
+                  <h3 className="text-sm font-semibold text-slate-900 mb-3">
+                    Riwayat Progres Lapangan
+                  </h3>
+                  <div className="border-l-2 border-slate-200 ml-2 space-y-4">
+                    {projLogs.map((log, idx) => (
+                      <div key={log.id} className="relative pl-5">
+                        <span
+                          className={`absolute -left-[7px] top-1 w-3 h-3 rounded-full ${
+                            idx === 0 ? 'bg-rose-600' : 'bg-slate-300'
+                          }`}
+                        />
+                        <div className="flex items-center justify-between text-xs mb-1">
+                          <span className="font-bold text-rose-600">
+                            Progres {log.progress_percent}%
+                          </span>
+                          <span className="text-slate-400">
+                            {new Date(log.created_at).toLocaleDateString('id-ID')}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700 leading-relaxed">{log.notes}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

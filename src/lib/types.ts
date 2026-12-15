@@ -54,7 +54,10 @@ export function projectFromJson(json: Record<string, unknown>): Project {
 }
 
 export interface RabItemInput {
+  division?: string;
   description: string;
+  spec?: string;
+  costType?: 'material' | 'upah' | 'borongan';
   volume: number;
   unit: string;
   unitPrice: number;

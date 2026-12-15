@@ -26,7 +26,7 @@ export default function MandorHomeScreen() {
   const [refreshing, setRefreshing] = React.useState(false);
   const [userName, setUserName] = React.useState('Mandor Lapangan');
   const [showLogoutConfirm, setShowLogoutConfirm] = React.useState(false);
-  const [filter, setFilter] = React.useState<'all' | 'pending_survey' | 'negotiating' | 'in_progress' | 'completed'>('all');
+  const [filter, setFilter] = React.useState<'all' | 'pending_survey' | 'negotiating' | 'awaiting_dp' | 'in_progress' | 'completed'>('all');
 
   const refresh = React.useCallback(async () => {
     try {
@@ -92,6 +92,7 @@ export default function MandorHomeScreen() {
               { key: 'all', label: 'Semua' },
               { key: 'pending_survey', label: 'Survei' },
               { key: 'negotiating', label: 'Negosiasi RAB' },
+              { key: 'awaiting_dp', label: 'Menunggu DP' },
               { key: 'in_progress', label: 'Berjalan' },
               { key: 'completed', label: 'Selesai' },
             ] as const

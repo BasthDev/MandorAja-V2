@@ -52,3 +52,32 @@ export function projectFromJson(json: Record<string, unknown>): Project {
     warrantyEndDate: (json.warranty_end_date as string) ?? null,
   };
 }
+
+export interface RabItemInput {
+  description: string;
+  volume: number;
+  unit: string;
+  unitPrice: number;
+}
+
+export interface DailyLog {
+  id: string;
+  projectId: string;
+  mandorId: string | null;
+  notes: string;
+  progressPercent: number;
+  photoPaths: string[];
+  createdAt: string;
+}
+
+export function dailyLogFromJson(json: Record<string, unknown>): DailyLog {
+  return {
+    id: json.id as string,
+    projectId: json.project_id as string,
+    mandorId: (json.mandor_id as string) ?? null,
+    notes: (json.notes as string) ?? '',
+    progressPercent: Number(json.progress_percent ?? 0),
+    photoPaths: ((json.photo_paths as unknown[]) ?? []).map(String),
+    createdAt: json.created_at as string,
+  };
+}

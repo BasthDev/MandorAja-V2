@@ -365,3 +365,194 @@ export async function changePassword(params: {
     throw new Error(friendlyError(e, 'Gagal mengganti password.'));
   }
 }
+
+export async function fetchProjectById(projectId: string): Promise<Project | null> {
+  try {
+    const { data, error } = await supabase
+      .from('projects')
+      .select('*')
+      .eq('id', projectId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    return projectFromJson(data as Record<string, unknown>);
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memuat detail proyek.'));
+  }
+}
+
+export async function claimProjectForSurvey(projectId: string): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+
+    const { error } = await supabase
+      .from('projects')
+      .update({
+        mandor_id: user.id,
+        surveyor_id: user.id,
+        status: 'negotiating',
+      })
+      .eq('id', projectId);
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal mengklaim proyek untuk survei.'));
+  }
+}
+
+export async function submitProjectRab(
+  projectId: string,
+  items: { description: string; volume: number; unit: string; unitPrice: number }[],
+): Promise<void> {
+  try {
+    const totalAmount = items.reduce((sum, item) => sum + item.volume * item.unitPrice, 0);
+    const { data: quotation, error: qErr } = await supabase
+      .from('quotations')
+      .insert({
+        project_id: projectId,
+        base_amount: totalAmount,
+        total_amount: totalAmount,
+        admin_approved: false,
+        status: 'pending',
+      })
+      .select('id')
+      .single();
+    if (qErr) throw qErr;
+
+    const rows = items.map((item) => ({
+      quotation_id: quotation.id,
+      project_id: projectId,
+      description: item.description,
+      volume: item.volume,
+      unit: item.unit,
+      unit_price: item.unitPrice,
+      total_price: item.volume * item.unitPrice,
+    }));
+
+    const { error: itemsErr } = await supabase.from('rab_items').insert(rows);
+    if (itemsErr) throw itemsErr;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal mengirim RAB proyek.'));
+  }
+}
+
+export async function fetchDailyLogs(projectId: string): Promise<
+  {
+    id: string;
+    projectId: string;
+    mandorId: string | null;
+    notes: string;
+    progressPercent: number;
+    photoPaths: string[];
+    createdAt: string;
+  }[]
+> {
+  try {
+    const { data, error } = await supabase
+      .from('daily_logs')
+      .select('*')
+      .eq('project_id', projectId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((row: Record<string, unknown>) => ({
+      id: row.id as string,
+      projectId: row.project_id as string,
+      mandorId: (row.mandor_id as string) ?? null,
+      notes: (row.notes as string) ?? '',
+      progressPercent: Number(row.progress_percent ?? 0),
+      photoPaths: ((row.photo_paths as unknown[]) ?? []).map(String),
+      createdAt: row.created_at as string,
+    }));
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memuat laporan harian.'));
+  }
+}
+
+export async function submitDailyLog(params: {
+  projectId: string;
+  notes: string;
+  progressPercent: number;
+  photoUris: string[];
+}): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+
+    const uploadedPaths: string[] = [];
+    for (let i = 0; i < params.photoUris.length; i++) {
+      const uri = params.photoUris[i];
+      const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
+      const path = `${params.projectId}/logs/${Date.now()}_${i}.${ext}`;
+      const resp = await fetch(uri);
+      const blob = await resp.blob();
+      const { error: upErr } = await supabase.storage
+        .from('project-photos')
+        .upload(path, blob, { contentType: `image/${ext}` });
+      if (!upErr) {
+        uploadedPaths.push(path);
+      }
+    }
+
+    const { error } = await supabase.from('daily_logs').insert({
+      project_id: params.projectId,
+      mandor_id: user.id,
+      notes: params.notes.trim(),
+      progress_percent: params.progressPercent,
+      photo_paths: uploadedPaths,
+    });
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal mengirim laporan harian.'));
+  }
+}
+
+export async function updateProjectStatus(
+  projectId: string,
+  status: 'pending_survey' | 'negotiating' | 'awaiting_dp' | 'in_progress' | 'completed' | 'cancelled',
+): Promise<void> {
+  try {
+    const payload: Record<string, unknown> = { status };
+    if (status === 'completed') {
+      const warrantyEnd = new Date();
+      warrantyEnd.setMonth(warrantyEnd.getMonth() + 3);
+      payload.warranty_end_date = warrantyEnd.toISOString();
+    }
+    const { error } = await supabase.from('projects').update(payload).eq('id', projectId);
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memperbarui status proyek.'));
+  }
+}
+
+export interface UnitOption {
+  code: string;
+  name: string;
+  category: string;
+}
+
+export async function fetchUnits(): Promise<UnitOption[]> {
+  try {
+    const { data, error } = await supabase
+      .from('units')
+      .select('code, name, category')
+      .order('category', { ascending: true });
+    if (error) throw error;
+    return (data ?? []) as UnitOption[];
+  } catch {
+    return [
+      { code: 'm2', name: 'Meter Persegi', category: 'Luas' },
+      { code: 'm3', name: 'Meter Kubik', category: 'Volume' },
+      { code: 'm', name: 'Meter', category: 'Panjang' },
+      { code: 'sak', name: 'Sak / Kantong', category: 'Kemasan' },
+      { code: 'kg', name: 'Kilogram', category: 'Berat' },
+      { code: 'batang', name: 'Batang', category: 'Material' },
+      { code: 'lembar', name: 'Lembar', category: 'Material' },
+      { code: 'unit', name: 'Unit', category: 'Material' },
+      { code: 'ls', name: 'Lump Sum', category: 'Jasa' },
+    ];
+  }
+}

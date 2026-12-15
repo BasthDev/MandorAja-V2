@@ -4,6 +4,7 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -25,6 +26,7 @@ export default function MandorHomeScreen() {
   const [refreshing, setRefreshing] = React.useState(false);
   const [userName, setUserName] = React.useState('Mandor Lapangan');
   const [showLogoutConfirm, setShowLogoutConfirm] = React.useState(false);
+  const [filter, setFilter] = React.useState<'all' | 'pending_survey' | 'negotiating' | 'in_progress' | 'completed'>('all');
 
   const refresh = React.useCallback(async () => {
     try {
@@ -63,6 +65,12 @@ export default function MandorHomeScreen() {
     router.replace('/auth');
   };
 
+  const filteredProjects = React.useMemo(() => {
+    if (!projects) return null;
+    if (filter === 'all') return projects;
+    return projects.filter((p) => p.status === filter);
+  }, [projects, filter]);
+
   return (
     <View style={styles.container}>
       <GradientHeader
@@ -77,31 +85,63 @@ export default function MandorHomeScreen() {
         }
       />
 
-      {projects === null ? (
+      <View style={styles.filterBar}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
+          {(
+            [
+              { key: 'all', label: 'Semua' },
+              { key: 'pending_survey', label: 'Survei' },
+              { key: 'negotiating', label: 'Negosiasi RAB' },
+              { key: 'in_progress', label: 'Berjalan' },
+              { key: 'completed', label: 'Selesai' },
+            ] as const
+          ).map((tab) => {
+            const active = filter === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                onPress={() => setFilter(tab.key)}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+              >
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {filteredProjects === null ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={Colors.primaryRed} />
         </View>
-      ) : projects.length === 0 ? (
+      ) : filteredProjects.length === 0 ? (
         <View style={styles.center}>
           <FadeSlideIn beginY={16}>
             <View style={styles.empty}>
               <Ionicons name="construct-outline" size={64} color={Colors.primaryRed + '80'} />
               <Text style={styles.emptyTitle}>Belum ada tugas lapangan</Text>
               <Text style={styles.emptyDesc}>
-                Proyek survei atau pengerjaan yang ditugaskan Admin akan muncul di sini.
+                Proyek survei atau pengerjaan yang sesuai filter akan muncul di sini.
               </Text>
             </View>
           </FadeSlideIn>
         </View>
       ) : (
         <FlatList
-          data={projects}
+          data={filteredProjects}
           keyExtractor={(p) => p.id}
           contentContainerStyle={styles.list}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
           }
-          renderItem={({ item }) => <ProjectCard project={item} />}
+          renderItem={({ item }) => (
+            <ProjectCard
+              project={item}
+              onPress={() => router.push(`/mandor/project/${item.id}`)}
+            />
+          )}
         />
       )}
 
@@ -136,6 +176,33 @@ const styles = StyleSheet.create({
   },
   list: {
     padding: 16,
+  },
+  filterBar: {
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  filterScroll: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9',
+  },
+  filterChipActive: {
+    backgroundColor: Colors.primaryRed,
+  },
+  filterText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  filterTextActive: {
+    color: '#fff',
   },
   empty: {
     alignItems: 'center',

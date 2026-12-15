@@ -703,3 +703,121 @@ export async function getProfileNames(ids: string[]): Promise<Record<string, str
     return {};
   }
 }
+
+export interface ProjectPayment {
+  id: string;
+  projectId: string;
+  quotationId: string;
+  terminOrder: number;
+  terminName: string;
+  amount: number;
+  proofImagePath: string | null;
+  status: 'unpaid' | 'pending_verification' | 'verified' | 'rejected' | string;
+  rejectionReason: string | null;
+}
+
+export async function fetchProjectPayments(projectId: string): Promise<ProjectPayment[]> {
+  try {
+    const { data, error } = await supabase
+      .from('payments')
+      .select('*')
+      .eq('project_id', projectId)
+      .order('termin_order', { ascending: true });
+    if (error) throw error;
+    return (data ?? []).map((row: Record<string, unknown>) => ({
+      id: row.id as string,
+      projectId: row.project_id as string,
+      quotationId: row.quotation_id as string,
+      terminOrder: Number(row.termin_order ?? 0),
+      terminName: (row.termin_name as string) ?? '',
+      amount: Number(row.amount ?? 0),
+      proofImagePath: (row.proof_image_path as string) ?? null,
+      status: (row.status as string) ?? 'unpaid',
+      rejectionReason: (row.rejection_reason as string) ?? null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function getPaymentProofUrl(path: string): Promise<string | null> {
+  try {
+    const { data } = await supabase.storage
+      .from('payment-proofs')
+      .createSignedUrl(path, 3600);
+    return data?.signedUrl ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function submitDpProof(params: {
+  projectId: string;
+  quotationId: string;
+  amount: number;
+  imageUri: string;
+}): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+
+    // Cari payment DP (termin 1) yang sudah ada untuk quotation ini
+    const { data: existing, error: findErr } = await supabase
+      .from('payments')
+      .select('id, status, upload_attempt_count')
+      .eq('quotation_id', params.quotationId)
+      .eq('termin_order', 1)
+      .maybeSingle();
+    if (findErr) throw findErr;
+
+    if (existing?.status === 'pending_verification') {
+      throw new Error('Bukti transfer sudah dikirim dan menunggu verifikasi admin.');
+    }
+    if (existing?.status === 'verified') {
+      throw new Error('DP sudah terverifikasi.');
+    }
+
+    let paymentId = existing?.id as string | undefined;
+    let attempts = Number(existing?.upload_attempt_count ?? 0);
+    if (!paymentId) {
+      const { data: inserted, error: insErr } = await supabase
+        .from('payments')
+        .insert({
+          project_id: params.projectId,
+          quotation_id: params.quotationId,
+          termin_order: 1,
+          termin_name: 'DP (30%)',
+          amount: Math.round(params.amount),
+        })
+        .select('id')
+        .single();
+      if (insErr) throw insErr;
+      paymentId = inserted.id as string;
+    }
+
+    const file = new File(params.imageUri);
+    const base64 = await file.base64();
+    const bytes = base64ToArrayBuffer(base64);
+    const path = `${params.projectId}/${paymentId}/bukti_${Date.now()}.jpg`;
+    const { error: upErr } = await supabase.storage
+      .from('payment-proofs')
+      .upload(path, bytes, { contentType: 'image/jpeg' });
+    if (upErr) throw upErr;
+
+    const { error: updErr } = await supabase
+      .from('payments')
+      .update({
+        proof_image_path: path,
+        status: 'pending_verification',
+        upload_attempt_count: attempts + 1,
+      })
+      .eq('id', paymentId);
+    if (updErr) throw updErr;
+  } catch (e) {
+    const raw =
+      e instanceof Error ? e.message : ((e as { message?: string })?.message ?? '');
+    throw new Error(raw || friendlyError(e, 'Gagal mengunggah bukti transfer.'));
+  }
+}

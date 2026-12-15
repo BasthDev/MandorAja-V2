@@ -13,7 +13,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { TextInput as PaperInput } from 'react-native-paper';
+import { Menu, TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from '../../../components/GradientHeader';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
@@ -74,6 +74,15 @@ export default function MandorProjectDetailScreen() {
   const [logNotes, setLogNotes] = React.useState('');
   const [progressPercent, setProgressPercent] = React.useState('50');
   const [logPhotos, setLogPhotos] = React.useState<string[]>([]);
+  const [unitMenuIdx, setUnitMenuIdx] = React.useState<number | null>(null);
+
+  const sortedUnits = React.useMemo(
+    () =>
+      [...units].sort((a, b) =>
+        a.code.localeCompare(b.code, 'id', { numeric: true }),
+      ),
+    [units],
+  );
 
   const loadData = React.useCallback(async () => {
     if (!id) return;
@@ -531,27 +540,34 @@ export default function MandorProjectDetailScreen() {
                   {rabTotal > 0 ? (((item.volume * item.unitPrice) / rabTotal) * 100).toFixed(1) : '0.0'}%)
                 </Text>
 
-                <Text style={styles.fieldLabel}>Satuan ({item.unit})</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.unitChips}
+                <Text style={styles.fieldLabel}>Satuan</Text>
+                <Menu
+                  visible={unitMenuIdx === idx}
+                  onDismiss={() => setUnitMenuIdx(null)}
+                  anchor={
+                    <Pressable
+                      onPress={() => setUnitMenuIdx(idx)}
+                      style={styles.unitDropdown}
+                    >
+                      <Text style={styles.unitDropdownText}>
+                        {item.unit}
+                      </Text>
+                      <Ionicons name="chevron-down" size={16} color={Colors.textSecondary} />
+                    </Pressable>
+                  }
+                  anchorPosition="bottom"
                 >
-                  {units.map((u) => {
-                    const selected = item.unit === u.code;
-                    return (
-                      <Pressable
-                        key={u.code}
-                        onPress={() => handleUpdateRabRow(idx, { unit: u.code })}
-                        style={[styles.unitChip, selected && styles.unitChipActive]}
-                      >
-                        <Text style={[styles.unitChipText, selected && styles.unitChipTextActive]}>
-                          {u.code}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                  {sortedUnits.map((u) => (
+                    <Menu.Item
+                      key={u.code}
+                      title={`${u.code} — ${u.name}`}
+                      onPress={() => {
+                        handleUpdateRabRow(idx, { unit: u.code });
+                        setUnitMenuIdx(null);
+                      }}
+                    />
+                  ))}
+                </Menu>
               </View>
             ))}
 
@@ -721,6 +737,19 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 16, fontWeight: '700', color: Colors.darkNavy, marginBottom: 12 },
   fieldLabel: { fontSize: 12, fontWeight: '600', color: Colors.darkNavy, marginBottom: 4 },
   unitChips: { gap: 6, paddingBottom: 8 },
+  unitDropdown: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 10,
+  },
+  unitDropdownText: { fontSize: 14, fontWeight: '600', color: Colors.darkNavy },
   unitChip: {
     paddingHorizontal: 10,
     paddingVertical: 6,

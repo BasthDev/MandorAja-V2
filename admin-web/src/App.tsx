@@ -56,6 +56,19 @@ interface DailyLogRow {
   created_at: string;
 }
 
+interface PaymentRow {
+  id: string;
+  project_id: string;
+  quotation_id: string;
+  termin_order: number;
+  termin_name: string;
+  amount: number;
+  proof_image_path: string | null;
+  status: 'unpaid' | 'pending_verification' | 'verified' | 'rejected' | string;
+  rejection_reason: string | null;
+  created_at?: string;
+}
+
 interface QuotationRow {
   id: string;
   project_id: string;
@@ -143,6 +156,7 @@ export default function App() {
   const [users, setUsers] = useState<ProfileRow[]>(isSupabaseConfigured ? [] : DEMO_USERS);
   const [quotations, setQuotations] = useState<QuotationRow[]>([]);
   const [dailyLogs, setDailyLogs] = useState<DailyLogRow[]>([]);
+  const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [feeConfig, setFeeConfig] = useState<Record<string, { type: 'percentage' | 'flat'; value: number }>>({});
   const [loading, setLoading] = useState(false);
   const [pendingMandor, setPendingMandor] = useState<Record<string, string>>({});
@@ -160,16 +174,18 @@ export default function App() {
     if (!supabase) return;
     setLoading(true);
     try {
-      const [{ data: projData }, { data: profData }, { data: quotData }, { data: logData }] = await Promise.all([
+      const [{ data: projData }, { data: profData }, { data: quotData }, { data: logData }, { data: payData }] = await Promise.all([
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         supabase.from('quotations').select('*').order('created_at', { ascending: false }),
         supabase.from('project_logs').select('*').order('created_at', { ascending: false }),
+        supabase.from('payments').select('*').order('created_at', { ascending: false }),
       ]);
       if (projData) setProjects(projData as ProjectRow[]);
       if (profData) setUsers(profData as ProfileRow[]);
       if (quotData) setQuotations(quotData as QuotationRow[]);
       if (logData) setDailyLogs(logData as DailyLogRow[]);
+      if (payData) setPayments(payData as PaymentRow[]);
     } finally {
       setLoading(false);
     }
@@ -275,22 +291,43 @@ export default function App() {
     }
   };
 
-  const handleVerifyDp = async (projectId: string) => {
-    if (supabase) {
-      const { error } = await supabase
-        .from('projects')
-        .update({ status: 'in_progress' })
-        .eq('id', projectId);
-      if (error) {
-        alert(`Gagal verifikasi DP: ${error.message}`);
-        return;
-      }
-      await fetchData();
-    } else {
-      setProjects((prev) =>
-        prev.map((p) => (p.id === projectId ? { ...p, status: 'in_progress' } : p)),
-      );
+  const handleVerifyPayment = async (pay: PaymentRow) => {
+    if (!supabase || !session) return;
+    const { error: payErr } = await supabase
+      .from('payments')
+      .update({
+        status: 'verified',
+        verified_by: session.user.id,
+        verified_at: new Date().toISOString(),
+      })
+      .eq('id', pay.id);
+    if (payErr) {
+      alert(`Gagal verifikasi pembayaran: ${payErr.message}`);
+      return;
     }
+    const { error: projErr } = await supabase
+      .from('projects')
+      .update({ status: 'in_progress' })
+      .eq('id', pay.project_id);
+    if (projErr) {
+      alert(`Pembayaran terverifikasi, tapi gagal update status proyek: ${projErr.message}`);
+    }
+    await fetchData();
+  };
+
+  const handleRejectPayment = async (pay: PaymentRow) => {
+    if (!supabase) return;
+    const reason = window.prompt('Alasan penolakan bukti transfer:', '');
+    if (reason === null) return;
+    const { error } = await supabase
+      .from('payments')
+      .update({ status: 'rejected', rejection_reason: reason || null })
+      .eq('id', pay.id);
+    if (error) {
+      alert(`Gagal menolak pembayaran: ${error.message}`);
+      return;
+    }
+    await fetchData();
   };
 
   const handlePublishRab = async (q: QuotationRow) => {
@@ -341,9 +378,11 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
         <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-rose-600 flex items-center justify-center text-white font-bold text-lg">
-              M
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="MandorAja"
+              className="w-10 h-10 rounded-xl object-cover"
+            />
             <div>
               <h1 className="text-xl font-bold text-slate-900">MandorAja Admin</h1>
               <p className="text-xs text-slate-500">Masuk dengan akun Admin Supabase</p>
@@ -411,9 +450,11 @@ export default function App() {
       >
         <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-rose-600 flex items-center justify-center font-bold text-white">
-              M
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="MandorAja"
+              className="w-8 h-8 rounded-lg object-cover"
+            />
             <span className="font-bold text-lg tracking-tight">MandorAja Admin</span>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-400 hover:text-white">
@@ -731,34 +772,71 @@ export default function App() {
                   <h2>Antrean Verifikasi DP</h2>
                 </div>
               <div className="divide-y divide-slate-100">
-                {projects.filter((p) => p.status === 'awaiting_dp' || p.status === 'negotiating').length === 0 ? (
-                  <p className="text-sm text-slate-500 py-6 text-center">Tidak ada antrean verifikasi saat ini.</p>
+                {payments.filter((p) => p.status === 'pending_verification').length === 0 ? (
+                  <p className="text-sm text-slate-500 py-6 text-center">Tidak ada bukti DP yang menunggu verifikasi.</p>
                 ) : (
-                  projects
-                    .filter((p) => p.status === 'awaiting_dp' || p.status === 'negotiating')
-                    .map((p) => (
-                      <div key={p.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <p className="font-medium text-slate-900">{p.title}</p>
-                          <p className="text-xs text-slate-500">{p.address}</p>
+                  payments
+                    .filter((p) => p.status === 'pending_verification')
+                    .map((pay) => {
+                      const proj = projects.find((p) => p.id === pay.project_id);
+                      return (
+                        <div key={pay.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-center gap-4 min-w-0">
+                            {pay.proof_image_path ? (
+                              <PaymentProofThumb path={pay.proof_image_path} />
+                            ) : (
+                              <div className="w-16 h-16 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-[10px]">
+                                No Image
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-medium text-slate-900 truncate">
+                                {proj?.title ?? pay.project_id}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {pay.termin_name} • Rp {Number(pay.amount).toLocaleString('id-ID')}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={() => handleRejectPayment(pay)}
+                              className="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg transition"
+                            >
+                              Tolak
+                            </button>
+                            <button
+                              onClick={() => handleVerifyPayment(pay)}
+                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition"
+                            >
+                              Verifikasi & Mulai
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3">
+                      );
+                    })
+                )}
+              </div>
+
+              {projects.filter((p) => p.status === 'awaiting_dp').length > 0 && (
+                <div className="pt-3 border-t border-slate-100">
+                  <p className="text-xs font-semibold text-slate-500 uppercase mb-2">
+                    Menunggu Upload Bukti dari Client
+                  </p>
+                  <div className="space-y-2">
+                    {projects
+                      .filter((p) => p.status === 'awaiting_dp')
+                      .map((p) => (
+                        <div key={p.id} className="flex items-center justify-between text-sm">
+                          <span className="text-slate-700 truncate">{p.title}</span>
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${STATUS_META[p.status].badge}`}>
                             {STATUS_META[p.status].label}
                           </span>
-                          {p.status === 'awaiting_dp' && (
-                            <button
-                              onClick={() => handleVerifyDp(p.id)}
-                              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition"
-                            >
-                              Verifikasi DP & Mulai
-                            </button>
-                          )}
                         </div>
-                      </div>
-                    ))
-                )}
-              </div>
+                      ))}
+                  </div>
+                </div>
+              )}
               </div>
             </div>
           )}
@@ -955,5 +1033,51 @@ function KpiCard({
       </div>
       <div className={`w-11 h-11 rounded-xl ${bg} flex items-center justify-center`}>{icon}</div>
     </div>
+  );
+}
+
+function PaymentProofThumb({ path }: { path: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let mounted = true;
+    supabase.storage
+      .from('payment-proofs')
+      .createSignedUrl(path, 3600)
+      .then(({ data }) => {
+        if (mounted) setUrl(data?.signedUrl ?? null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [path]);
+
+  if (!url) {
+    return <div className="w-16 h-16 rounded-lg bg-slate-100 animate-pulse" />;
+  }
+  return (
+    <>
+      <button onClick={() => setOpen(true)} className="shrink-0">
+        <img
+          src={url}
+          alt="Bukti transfer"
+          className="w-16 h-16 rounded-lg object-cover border border-slate-200 hover:opacity-80 transition"
+        />
+      </button>
+      {open && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/80 flex items-center justify-center p-6"
+          onClick={() => setOpen(false)}
+        >
+          <img
+            src={url}
+            alt="Bukti transfer"
+            className="max-w-full max-h-full rounded-xl object-contain"
+          />
+        </div>
+      )}
+    </>
   );
 }

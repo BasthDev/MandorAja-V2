@@ -1,0 +1,367 @@
+import { File } from 'expo-file-system';
+import { supabase } from './supabase';
+import { base64ToArrayBuffer, friendlyError, isWithinIndonesiaBounds } from './utils';
+import { projectFromJson, type Project, type UserRole } from './types';
+
+export interface PickedPhoto {
+  uri: string;
+}
+
+export async function getCurrentUserRole(): Promise<UserRole | null> {
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) return null;
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('role, is_active')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data || data.is_active !== true) return null;
+
+    const role = data.role as string;
+    if (role === 'client' || role === 'mandor' || role === 'admin') return role;
+    return null;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memuat peran pengguna.'));
+  }
+}
+
+export async function getCurrentUserName(): Promise<string | null> {
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) return null;
+    const { data } = await supabase
+      .from('profiles')
+      .select('full_name')
+      .eq('id', user.id)
+      .maybeSingle();
+    return (data?.full_name as string) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  const { error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error) throw new Error(friendlyError(error, 'Login gagal. Silakan coba lagi.'));
+}
+
+export async function signUpWithEmail(params: {
+  email: string;
+  password: string;
+  fullName: string;
+  normalizedPhone: string;
+}) {
+  const { data, error } = await supabase.auth.signUp({
+    email: params.email.trim(),
+    password: params.password,
+    options: {
+      data: {
+        full_name: params.fullName.trim(),
+        phone: params.normalizedPhone,
+      },
+    },
+  });
+  if (error) {
+    throw new Error(friendlyError(error, 'Pendaftaran gagal. Silakan coba lagi.'));
+  }
+  // Supabase returns a fake success for already-registered emails and sends
+  // no OTP — detect via empty identities and tell the user to log in instead.
+  const identities = data.user?.identities;
+  if (identities && identities.length === 0) {
+    throw new Error('Email ini sudah terdaftar. Silakan langsung masuk.');
+  }
+}
+
+export async function verifyEmailOtp(email: string, token: string) {
+  const { error } = await supabase.auth.verifyOtp({
+    email: email.trim(),
+    token: token.trim(),
+    type: 'signup',
+  });
+  if (error) {
+    throw new Error(friendlyError(error, 'Kode OTP salah atau sudah kedaluwarsa.'));
+  }
+}
+
+export async function resendEmailOtp(email: string) {
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim(),
+  });
+  if (error) {
+    throw new Error(friendlyError(error, 'Gagal mengirim ulang kode OTP.'));
+  }
+}
+
+export async function signOut() {
+  await supabase.auth.signOut();
+}
+
+export async function fetchProjects(): Promise<Project[]> {
+  try {
+    const { data, error } = await supabase
+      .from('projects')
+      .select()
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data as Record<string, unknown>[]).map(projectFromJson);
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memuat daftar proyek.'));
+  }
+}
+
+export async function getSignedPhotoUrls(paths: string[]): Promise<string[]> {
+  const urls: string[] = [];
+  for (const path of paths) {
+    try {
+      const { data } = await supabase.storage
+        .from('project-photos')
+        .createSignedUrl(path, 3600);
+      if (data?.signedUrl) urls.push(data.signedUrl);
+    } catch {
+      // skip failed url
+    }
+  }
+  return urls;
+}
+
+export async function createProjectRequest(params: {
+  title: string;
+  category: string;
+  description: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  photos?: PickedPhoto[];
+}) {
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) throw new Error('Sesi tidak ditemukan');
+    if (!isWithinIndonesiaBounds(params.latitude, params.longitude)) {
+      throw new Error('Lokasi proyek harus berada di wilayah Indonesia');
+    }
+
+    const { data: inserted, error } = await supabase
+      .from('projects')
+      .insert({
+        client_id: user.id,
+        title: params.title.trim(),
+        category: params.category.trim(),
+        description: params.description.trim(),
+        address: params.address.trim(),
+        latitude: params.latitude,
+        longitude: params.longitude,
+      })
+      .select('id')
+      .single();
+    if (error) throw error;
+
+    const projectId = inserted.id as string;
+    const photos = params.photos ?? [];
+
+    if (photos.length > 0) {
+      const uploadedPaths: string[] = [];
+      try {
+        for (let i = 0; i < photos.length; i++) {
+          const file = new File(photos[i].uri);
+          const base64 = await file.base64();
+          const bytes = base64ToArrayBuffer(base64);
+          const path = `${projectId}/${user.id}/${Date.now()}_${i}.jpg`;
+          const { error: upErr } = await supabase.storage
+            .from('project-photos')
+            .upload(path, bytes, { contentType: 'image/jpeg' });
+          if (upErr) throw upErr;
+          uploadedPaths.push(path);
+        }
+        const { error: updErr } = await supabase
+          .from('projects')
+          .update({ photo_paths: uploadedPaths })
+          .eq('id', projectId);
+        if (updErr) throw updErr;
+      } catch (uploadErr) {
+        try {
+          await supabase.from('projects').delete().eq('id', projectId);
+        } catch {
+          // rollback best-effort
+        }
+        throw new Error(
+          friendlyError(uploadErr, 'Gagal mengunggah foto. Pengajuan survei dibatalkan.'),
+        );
+      }
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message) throw e;
+    throw new Error(friendlyError(e, 'Gagal membuat permintaan survei.'));
+  }
+}
+
+export async function approveQuotation(quotationId: string) {
+  try {
+    const { error } = await supabase.rpc('rpc_approve_quotation', {
+      p_quotation_id: quotationId,
+    });
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal menyetujui RAB.'));
+  }
+}
+
+export async function requestQuotationRevision(params: {
+  quotationId: string;
+  notes: string;
+}) {
+  try {
+    const { error } = await supabase.rpc('rpc_request_revision', {
+      p_quotation_id: params.quotationId,
+      p_notes: params.notes.trim(),
+    });
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal meminta revisi RAB.'));
+  }
+}
+
+export interface ProfileData {
+  fullName: string;
+  phone: string;
+  email: string;
+  role: string;
+  avatarUrl: string | null;
+}
+
+const AVATAR_BUCKET = 'avatars';
+const avatarPath = (userId: string) => `${userId}/avatar.jpg`;
+
+export async function getProfile(): Promise<ProfileData> {
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) throw new Error('Sesi tidak ditemukan.');
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('full_name, phone, role')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (error) throw error;
+
+    // avatar_url opsional — kolom mungkin belum ada di semua environment
+    let avatarUrl: string | null = null;
+    try {
+      const { data: av } = await supabase
+        .from('profiles')
+        .select('avatar_url')
+        .eq('id', user.id)
+        .maybeSingle();
+      avatarUrl = (av?.avatar_url as string) ?? null;
+    } catch {
+      avatarUrl = null;
+    }
+
+    return {
+      fullName: (data?.full_name as string) ?? '',
+      phone: (data?.phone as string) ?? '',
+      email: user.email ?? '',
+      role: (data?.role as string) ?? '',
+      avatarUrl,
+    };
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memuat profil.'));
+  }
+}
+
+export async function getAvatarDisplayUrl(stored: string | null): Promise<string | null> {
+  if (!stored) return null;
+  if (stored.startsWith('http')) return stored;
+  try {
+    const { data, error } = await supabase.storage
+      .from(AVATAR_BUCKET)
+      .createSignedUrl(stored, 60 * 60);
+    if (error) return null;
+    return data?.signedUrl ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function uploadAvatar(localUri: string): Promise<void> {
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) throw new Error('Sesi tidak ditemukan.');
+
+    const file = new File(localUri);
+    const base64 = await file.base64();
+    const bytes = base64ToArrayBuffer(base64);
+    const path = avatarPath(user.id);
+
+    const { error: upErr } = await supabase.storage
+      .from(AVATAR_BUCKET)
+      .upload(path, bytes, { contentType: 'image/jpeg', upsert: true });
+    if (upErr) throw upErr;
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({ avatar_url: path })
+      .eq('id', user.id);
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal mengunggah foto profil.'));
+  }
+}
+
+export async function updateProfile(params: {
+  fullName: string;
+  phone: string;
+}): Promise<void> {
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) throw new Error('Sesi tidak ditemukan.');
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        full_name: params.fullName.trim(),
+        phone: params.phone.trim(),
+      })
+      .eq('id', user.id);
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memperbarui profil.'));
+  }
+}
+
+export async function changePassword(params: {
+  email: string;
+  oldPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  try {
+    // Verifikasi password lama dengan re-auth — gagal = password salah
+    const { error: signErr } = await supabase.auth.signInWithPassword({
+      email: params.email.trim(),
+      password: params.oldPassword,
+    });
+    if (signErr) {
+      throw new Error('Password lama salah. Silakan coba lagi.');
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: params.newPassword,
+    });
+    if (error) throw error;
+  } catch (e) {
+    if (e instanceof Error && e.message) throw e;
+    throw new Error(friendlyError(e, 'Gagal mengganti password.'));
+  }
+}

@@ -178,10 +178,13 @@ export default function App() {
       alert(`Gagal verifikasi pembayaran: ${payErr.message}`);
       return;
     }
+    // Hanya DP (saat proyek awaiting_dp) yang memicu in_progress —
+    // termin berikutnya tidak mengubah status proyek.
     const { error: projErr } = await supabase
       .from('projects')
       .update({ status: 'in_progress' })
-      .eq('id', pay.project_id);
+      .eq('id', pay.project_id)
+      .eq('status', 'awaiting_dp');
     if (projErr) {
       alert(`Pembayaran terverifikasi, tapi gagal update status proyek: ${projErr.message}`);
     }

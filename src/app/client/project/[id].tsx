@@ -19,7 +19,7 @@ import {
   fetchProjectPayments,
   getPaymentProofUrl,
   getSignedPhotoUrls,
-  submitDpProof,
+  submitPaymentProof,
   type ApprovedQuotation,
   type ProjectPayment,
 } from '../../../lib/api';
@@ -38,24 +38,26 @@ export default function ProjectDetailScreen() {
   const [proofViewer, setProofViewer] = useState<string | null>(null);
   const [quotation, setQuotation] = useState<ApprovedQuotation | null>(null);
   const [payments, setPayments] = useState<ProjectPayment[]>([]);
-  const [dpUploading, setDpUploading] = useState(false);
-  const [proofUrl, setProofUrl] = useState<string | null>(null);
-  const dpProofPath = payments.find((m) => m.terminOrder === 1)?.proofImagePath ?? null;
+  const [uploadingPaymentId, setUploadingPaymentId] = useState<string | null>(null);
+  const [proofUrls, setProofUrls] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let mounted = true;
     (async () => {
-      if (!dpProofPath) {
-        if (mounted) setProofUrl(null);
-        return;
-      }
-      const u = await getPaymentProofUrl(dpProofPath);
-      if (mounted) setProofUrl(u);
+      const withProof = payments.filter((m) => m.proofImagePath);
+      const map: Record<string, string> = {};
+      await Promise.all(
+        withProof.map(async (m) => {
+          const u = await getPaymentProofUrl(m.proofImagePath as string);
+          if (u) map[m.id] = u;
+        }),
+      );
+      if (mounted) setProofUrls(map);
     })();
     return () => {
       mounted = false;
     };
-  }, [dpProofPath]);
+  }, [payments]);
 
   const loadPayments = () => {
     if (!project?.id) return;
@@ -91,7 +93,13 @@ export default function ProjectDetailScreen() {
 
   const p = project;
   const subtitle = `${p.category} • ${PROJECT_STATUS_LABEL[p.status] ?? p.status}`;
-  const dpPayment = payments.find((m) => m.terminOrder === 1) ?? null;
+  const sortedPayments = [...payments].sort((a, b) => a.terminOrder - b.terminOrder);
+
+  const canUploadProof = (pay: ProjectPayment): boolean => {
+    if (pay.status !== 'unpaid' && pay.status !== 'rejected') return false;
+    if (pay.terminOrder === 1) return p.status === 'awaiting_dp';
+    return p.status === 'in_progress' || p.status === 'completed';
+  };
 
   const pickDpImage = (): Promise<string | null> =>
     new Promise((resolve) => {
@@ -123,24 +131,29 @@ export default function ProjectDetailScreen() {
       ]);
     });
 
-  const handleDpUpload = async () => {
-    if (!quotation) return;
+  const handleProofUpload = async (pay: ProjectPayment) => {
     const uri = await pickDpImage();
     if (!uri) return;
-    setDpUploading(true);
+    setUploadingPaymentId(pay.id);
     try {
-      await submitDpProof({
-        projectId: p.id,
-        quotationId: quotation.id,
-        amount: quotation.totalAmount * 0.3,
-        imageUri: uri,
-      });
+      await submitPaymentProof({ payment: pay, imageUri: uri });
       Alert.alert('Terkirim', 'Bukti transfer berhasil diunggah. Menunggu verifikasi admin.');
       loadPayments();
     } catch (e) {
       Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal mengunggah bukti transfer');
     } finally {
-      setDpUploading(false);
+      setUploadingPaymentId(null);
+    }
+  };
+
+  const paymentStatusLabel = (s: string): string => {
+    switch (s) {
+      case 'unpaid': return 'Belum dibayar';
+      case 'pending_verification': return 'Menunggu verifikasi';
+      case 'verified': return 'Terverifikasi';
+      case 'rejected': return 'Ditolak';
+      case 'cancelled': return 'Dibatalkan';
+      default: return s;
     }
   };
 
@@ -219,57 +232,64 @@ export default function ProjectDetailScreen() {
           </View>
         )}
 
-        {quotation && (p.status === 'awaiting_dp' || dpPayment) && (
+        {quotation && (p.status === 'awaiting_dp' || sortedPayments.length > 0) && (
           <View style={[styles.card, { marginTop: 12 }]}>
-            <Text style={styles.cardTitle}>Pembayaran DP (30%)</Text>
-            <Text style={{ fontSize: 20, fontWeight: '700', color: Colors.primaryRed, marginTop: 6 }}>
-              Rp {Math.round((dpPayment?.amount ?? quotation.totalAmount * 0.3)).toLocaleString('id-ID')}
+            <Text style={styles.cardTitle}>Pembayaran Termin</Text>
+            <Text style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 4, marginBottom: 10 }}>
+              Transfer ke rekening resmi MandorAja, lalu upload bukti transfer.
             </Text>
-            <Text style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 4 }}>
-              Transfer ke rekening resmi MandorAja, lalu upload bukti transfer di bawah.
-            </Text>
+            {sortedPayments.length === 0 ? (
+              <Text style={{ fontSize: 12, color: Colors.textMuted }}>
+                Tagihan akan muncul setelah RAB disetujui.
+              </Text>
+            ) : (
+              sortedPayments.map((pay) => {
+                const pUrl = proofUrls[pay.id];
+                const uploading = uploadingPaymentId === pay.id;
+                return (
+                  <View key={pay.id} style={styles.terminBox}>
+                    <View style={styles.terminHead}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.terminName}>{pay.terminName || `Termin ${pay.terminOrder}`}</Text>
+                        <Text style={styles.terminAmount}>
+                          Rp {Math.round(pay.amount).toLocaleString('id-ID')}
+                        </Text>
+                      </View>
+                      <View style={[styles.terminBadge, pay.status === 'verified' && styles.terminBadgeOk]}>
+                        <Text style={[styles.terminBadgeText, pay.status === 'verified' && { color: '#047857' }]}>
+                          {paymentStatusLabel(pay.status)}
+                        </Text>
+                      </View>
+                    </View>
 
-            {dpPayment?.status === 'pending_verification' && (
-              <View style={styles.dpStatusBox}>
-                <Ionicons name="time-outline" size={16} color="#6D28D9" />
-                <Text style={styles.dpStatusText}>Bukti terkirim — menunggu verifikasi admin.</Text>
-              </View>
-            )}
-            {dpPayment?.status === 'verified' && (
-              <View style={[styles.dpStatusBox, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
-                <Ionicons name="checkmark-circle" size={16} color="#047857" />
-                <Text style={[styles.dpStatusText, { color: '#047857' }]}>DP terverifikasi.</Text>
-              </View>
-            )}
-            {dpPayment?.status === 'rejected' && (
-              <View style={[styles.dpStatusBox, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
-                <Ionicons name="close-circle" size={16} color="#B91C1C" />
-                <Text style={[styles.dpStatusText, { color: '#B91C1C' }]}>
-                  Ditolak{dpPayment.rejectionReason ? `: ${dpPayment.rejectionReason}` : ''} — silakan upload ulang.
-                </Text>
-              </View>
-            )}
+                    {pay.status === 'rejected' && pay.rejectionReason ? (
+                      <Text style={styles.terminReject}>Ditolak: {pay.rejectionReason}</Text>
+                    ) : null}
 
-            {proofUrl ? (
-              <Pressable onPress={() => setProofViewer(proofUrl)} style={{ marginTop: 10 }}>
-                <Image source={{ uri: proofUrl }} style={styles.proofThumb} resizeMode="cover" />
-                <Text style={{ fontSize: 11, color: Colors.primaryRed, marginTop: 4, fontWeight: '600' }}>
-                  Lihat bukti transfer
-                </Text>
-              </Pressable>
-            ) : null}
+                    {pUrl ? (
+                      <Pressable onPress={() => setProofViewer(pUrl)} style={{ marginTop: 8 }}>
+                        <Image source={{ uri: pUrl }} style={styles.proofThumb} resizeMode="cover" />
+                        <Text style={{ fontSize: 11, color: Colors.primaryRed, marginTop: 4, fontWeight: '600' }}>
+                          Lihat bukti transfer
+                        </Text>
+                      </Pressable>
+                    ) : null}
 
-            {(p.status === 'awaiting_dp' && (!dpPayment || dpPayment.status === 'unpaid' || dpPayment.status === 'rejected')) && (
-              <Pressable
-                disabled={dpUploading}
-                onPress={handleDpUpload}
-                style={[styles.dpUploadBtn, dpUploading && { opacity: 0.6 }]}
-              >
-                <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
-                <Text style={styles.dpUploadBtnText}>
-                  {dpUploading ? 'Mengunggah...' : dpPayment?.status === 'rejected' ? 'Upload Ulang Bukti' : 'Upload Bukti Transfer'}
-                </Text>
-              </Pressable>
+                    {canUploadProof(pay) && (
+                      <Pressable
+                        disabled={uploading}
+                        onPress={() => handleProofUpload(pay)}
+                        style={[styles.dpUploadBtn, { marginTop: 8 }, uploading && { opacity: 0.6 }]}
+                      >
+                        <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
+                        <Text style={styles.dpUploadBtnText}>
+                          {uploading ? 'Mengunggah...' : pay.status === 'rejected' ? 'Upload Ulang Bukti' : 'Upload Bukti Transfer'}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              })
             )}
           </View>
         )}
@@ -422,18 +442,24 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#F1F5F9',
   },
-  dpStatusBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 12,
-    padding: 10,
-    borderRadius: 10,
-    backgroundColor: '#F5F3FF',
-    borderWidth: 1,
-    borderColor: '#DDD6FE',
+  terminBox: {
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 10,
+    marginTop: 10,
   },
-  dpStatusText: { fontSize: 12, fontWeight: '600', color: '#6D28D9', flex: 1 },
+  terminHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  terminName: { fontSize: 13, fontWeight: '700', color: Colors.darkNavy },
+  terminAmount: { fontSize: 15, fontWeight: '700', color: Colors.primaryRed, marginTop: 2 },
+  terminBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+  },
+  terminBadgeOk: { backgroundColor: '#ECFDF5' },
+  terminBadgeText: { fontSize: 10, fontWeight: '700', color: '#475569' },
+  terminReject: { fontSize: 11, color: '#B91C1C', marginTop: 6 },
   proofThumb: {
     width: '100%',
     height: 160,

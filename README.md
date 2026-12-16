@@ -155,10 +155,12 @@ supabase/migrations/              # 001–003 (canonical awal — 004+ ada di re
   alamat, **lokasi peta wajib**, foto **min 1 / maks 5**
 - Detail proyek: info card (kategori/alamat/koordinat/deskripsi/foto survei fullscreen),
   kartu RAB ringkas → halaman **RAB & Harga** detail per item (uraian, spec, volume,
-  harga satuan, subtotal) + Subtotal/Jasa/**Total** → **Setujui RAB** → status DP
-- **Pembayaran DP (30%)**: nominal + status (menunggu verifikasi/terverifikasi/
-  ditolak+alasan) → **upload bukti transfer** (kamera/galeri) → bucket
-  `payment-proofs` → status `pending_verification` → admin verifikasi
+  harga satuan, subtotal) + Subtotal/Jasa/**Total** → **Setujui RAB** → status DP;
+  tombol **Minta Revisi RAB** (sebelum & sesudah approve, via `rpc_request_revision`)
+- **Pembayaran Termin**: semua termin `termin_plan` (DP 30% + Termin Progres 40% +
+  Pelunasan 30%) — nominal, badge status, thumbnail bukti, upload per termin
+  (termin 1 saat `awaiting_dp`, termin ≥2 saat `in_progress`/`completed`) →
+  bucket `payment-proofs` → `pending_verification` → admin verifikasi
 - Riwayat laporan mandor: timeline stepper + foto thumbnail → fullscreen swipe viewer
 - **Diskusi Proyek**: card link → `/chat/[projectId]` — chat text realtime
   (Supabase Realtime, bubble sendiri/partner + nama pengirim)
@@ -207,6 +209,15 @@ pending_survey          negotiating            awaiting_dp          in_progress 
                       (quotations, items)    + fee jasa → terbit   dikerjakan             → status completed
                                              (admin_approved)                            → garansi via
                                                                                           warranty_end_date
+
+  ↩ REVISI: client "Minta Revisi RAB" (negotiating ATAU awaiting_dp)
+    → rpc_request_revision → quotation 'revision_requested' (+ payments
+    dibatalkan jika sudah approve) → project kembali negotiating →
+    mandor kirim versi baru → admin terbitkan ulang
+
+  → PEMBAYARAN: termin_plan 3 tahap (DP 30% / Termin Progres 40% /
+    Pelunasan 30%) — client upload bukti per termin → admin verifikasi.
+    Hanya DP yang memicu awaiting_dp → in_progress.
 ```
 
 Catatan flow:
@@ -273,9 +284,10 @@ custom — client talk langsung ke Supabase dengan anon key; keamanan murni RLS.
 | `013_chat_mandor_access.sql` | RLS `chat_messages`: mandor assigned boleh SELECT + INSERT text/image (client tetap bisa sampai masa garansi) |
 | `014_expenses_admin_update_and_realtime.sql` | `chat_messages` masuk publication `supabase_realtime` (chat realtime) + GRANT/policy UPDATE `project_expenses` untuk admin approve/reject |
 | `015_cash_visibility_and_client_update_lockdown.sql` | **Lockdown RLS client**: client UPDATE `quotations`/`projects` hanya kolom yang aman (approve RAB wajib lewat RPC `rpc_approve_quotation`); `quotations_select` diperketat (tidak lagi `USING (true)`); policy SELECT `payments` untuk mandor (rekonsiliasi kas) |
+| `016_rab_revision_post_approval.sql` | State machine izinkan `awaiting_dp → negotiating`; `rpc_request_revision` dua fase (revisi sebelum & sesudah approve — payments dibatalkan); resubmit bukti termin dibatasi per status proyek |
 
 ⚠️ **Wajib dijalankan manual** di Supabase Dashboard → SQL Editor secara berurutan.
-Status: **001–014 sudah dijalankan**; **015 perlu di-run** (keamanan RLS — penting sebelum produksi).
+Status: **001–015 sudah dijalankan**; **016 perlu di-run** (revisi RAB pasca-approve + termin pelunasan).
 
 ### Konfigurasi
 
@@ -318,6 +330,8 @@ Verifikasi terakhir: `tsc` ✅ `expo lint` ✅ (app); admin-web `tsc -b` + `oxli
 | Payment gateway (Midtrans/Xendit/dsb.) | **Nanti** | DP & termin via gateway; `payments` + `payment-proofs` sudah jadi fallback manual |
 | Pengajuan biaya mandor (`project_expenses`) | **Selesai (v1)** | Mandor: form di detail proyek (tipe/desc/nominal/struk opsional) → `expense-receipts`; admin web: antrean approve/tolak di tab Verifikasi |
 | Ringkasan kas proyek | **Selesai (v1)** | "Ringkasan Kas" di modal detail admin + grid kas di detail mandor: Dana Masuk (payments verified) vs Biaya Disetujui (expenses approved) vs Menunggu vs **Sisa Kas** + pagu RAB modal |
+| Termin pelunasan (3 tahap) | **Selesai (v1)** | `termin_plan` DP 30%/Progres 40%/Pelunasan 30% auto-insert ke `payments` saat approve; client upload bukti per termin; admin verif hanya DP yang trigger `in_progress` |
+| Revisi RAB oleh klien | **Selesai (v1)** | Tombol "Minta Revisi" di halaman RAB (negotiating & awaiting_dp) → `rpc_request_revision` → project kembali `negotiating` → mandor kirim versi baru |
 | Notifikasi push | Infrastruktur siap | `push_tokens` ada; perlu setup Expo push / FCM |
 | Deploy admin-web | Belum | `npm run build` → hosting statis (Vercel/Netlify/VM) |
 | Admin di mobile | Tidak direncanakan | Admin sengaja dibatasi ke web (mobile auto sign-out role admin) |

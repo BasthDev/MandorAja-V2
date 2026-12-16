@@ -43,6 +43,13 @@ export default function PaymentsPage({
   const pendingPayments = payments.filter((p) => p.status === 'pending_verification');
   const awaitingDp = projects.filter((p) => p.status === 'awaiting_dp');
   const pendingExpenses = expenses.filter((e) => e.status === 'pending');
+  const unpaidTermin = payments.filter(
+    (pay) =>
+      pay.status === 'unpaid' &&
+      projects.some(
+        (p) => p.id === pay.project_id && (p.status === 'in_progress' || p.status === 'completed'),
+      ),
+  );
 
   return (
     <div className="space-y-6">
@@ -178,7 +185,7 @@ export default function PaymentsPage({
                       onClick={() => onVerifyPayment(pay)}
                       className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition"
                     >
-                      Verifikasi & Mulai
+                      {pay.termin_order === 1 ? 'Verifikasi & Mulai' : 'Verifikasi'}
                     </button>
                   </div>
                 </div>
@@ -190,7 +197,7 @@ export default function PaymentsPage({
         {awaitingDp.length > 0 && (
           <div className="pt-3 border-t border-slate-100">
             <p className="text-xs font-semibold text-slate-500 uppercase mb-2">
-              Menunggu Upload Bukti dari Client
+              Menunggu Upload Bukti DP dari Client
             </p>
             <div className="space-y-2">
               {awaitingDp.map((p) => (
@@ -201,6 +208,29 @@ export default function PaymentsPage({
                   </span>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {unpaidTermin.length > 0 && (
+          <div className="pt-3 border-t border-slate-100">
+            <p className="text-xs font-semibold text-slate-500 uppercase mb-2">
+              Termin Belum Dibayar Client
+            </p>
+            <div className="space-y-2">
+              {unpaidTermin.map((pay) => {
+                const proj = projects.find((p) => p.id === pay.project_id);
+                return (
+                  <div key={pay.id} className="flex items-center justify-between text-sm">
+                    <span className="text-slate-700 truncate">
+                      {proj?.title ?? pay.project_id} — {pay.termin_name}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-500 shrink-0 ml-2">
+                      Rp {Number(pay.amount).toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

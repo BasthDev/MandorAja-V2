@@ -229,6 +229,7 @@ export async function fetchApprovedQuotationForProject(
       .select('id, project_id, base_amount, service_fee, total_amount, items')
       .eq('project_id', projectId)
       .eq('admin_approved', true)
+      .in('status', ['sent', 'approved'])
       .order('version', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -703,6 +704,7 @@ export interface ProjectPayment {
   proofImagePath: string | null;
   status: 'unpaid' | 'pending_verification' | 'verified' | 'rejected' | string;
   rejectionReason: string | null;
+  uploadAttemptCount: number;
 }
 
 export async function fetchProjectPayments(projectId: string): Promise<ProjectPayment[]> {
@@ -723,6 +725,7 @@ export async function fetchProjectPayments(projectId: string): Promise<ProjectPa
       proofImagePath: (row.proof_image_path as string) ?? null,
       status: (row.status as string) ?? 'unpaid',
       rejectionReason: (row.rejection_reason as string) ?? null,
+      uploadAttemptCount: Number(row.upload_attempt_count ?? 0),
     }));
   } catch {
     return [];
@@ -737,6 +740,84 @@ export async function getPaymentProofUrl(path: string): Promise<string | null> {
     return data?.signedUrl ?? null;
   } catch {
     return null;
+  }
+}
+
+export async function requestRabRevision(
+  quotationId: string,
+  notes: string,
+): Promise<void> {
+  try {
+    // RPC SECURITY DEFINER — dua fase:
+    //  negotiating + quotation 'sent'      → revisi sebelum approve
+    //  awaiting_dp + quotation 'approved'  → revisi setelah approve:
+    //    payments dibatalkan, project kembali 'negotiating'
+    const { error } = await supabase.rpc('rpc_request_revision', {
+      p_quotation_id: quotationId,
+      p_notes: notes,
+    });
+    if (error) throw error;
+  } catch (e: unknown) {
+    console.error('[requestRabRevision] error:', e);
+    const detail =
+      e && typeof e === 'object' && 'message' in e
+        ? String((e as { message: unknown }).message)
+        : String(e);
+    throw new Error(`Gagal mengirim permintaan revisi: ${detail}`);
+  }
+}
+
+async function uploadProofToPayment(params: {
+  projectId: string;
+  paymentId: string;
+  imageUri: string;
+  attempts: number;
+}): Promise<void> {
+  const file = new File(params.imageUri);
+  const base64 = await file.base64();
+  const bytes = base64ToArrayBuffer(base64);
+  const path = `${params.projectId}/${params.paymentId}/bukti_${Date.now()}.jpg`;
+  const { error: upErr } = await supabase.storage
+    .from('payment-proofs')
+    .upload(path, bytes, { contentType: 'image/jpeg' });
+  if (upErr) throw upErr;
+
+  const { error: updErr } = await supabase
+    .from('payments')
+    .update({
+      proof_image_path: path,
+      status: 'pending_verification',
+      upload_attempt_count: params.attempts + 1,
+    })
+    .eq('id', params.paymentId);
+  if (updErr) throw updErr;
+}
+
+export async function submitPaymentProof(params: {
+  payment: ProjectPayment;
+  imageUri: string;
+}): Promise<void> {
+  try {
+    const { payment } = params;
+    if (payment.status === 'pending_verification') {
+      throw new Error('Bukti transfer sudah dikirim dan menunggu verifikasi admin.');
+    }
+    if (payment.status === 'verified') {
+      throw new Error('Pembayaran ini sudah terverifikasi.');
+    }
+    if (payment.status === 'cancelled') {
+      throw new Error('Tagihan ini sudah dibatalkan (RAB direvisi).');
+    }
+    await uploadProofToPayment({
+      projectId: payment.projectId,
+      paymentId: payment.id,
+      imageUri: params.imageUri,
+      attempts: payment.uploadAttemptCount,
+    });
+  } catch (e) {
+    const raw =
+      e instanceof Error ? e.message : ((e as { message?: string })?.message ?? '');
+    throw new Error(raw || friendlyError(e, 'Gagal mengunggah bukti transfer.'));
   }
 }
 
@@ -786,24 +867,12 @@ export async function submitDpProof(params: {
       paymentId = inserted.id as string;
     }
 
-    const file = new File(params.imageUri);
-    const base64 = await file.base64();
-    const bytes = base64ToArrayBuffer(base64);
-    const path = `${params.projectId}/${paymentId}/bukti_${Date.now()}.jpg`;
-    const { error: upErr } = await supabase.storage
-      .from('payment-proofs')
-      .upload(path, bytes, { contentType: 'image/jpeg' });
-    if (upErr) throw upErr;
-
-    const { error: updErr } = await supabase
-      .from('payments')
-      .update({
-        proof_image_path: path,
-        status: 'pending_verification',
-        upload_attempt_count: attempts + 1,
-      })
-      .eq('id', paymentId);
-    if (updErr) throw updErr;
+    await uploadProofToPayment({
+      projectId: params.projectId,
+      paymentId,
+      imageUri: params.imageUri,
+      attempts,
+    });
   } catch (e) {
     const raw =
       e instanceof Error ? e.message : ((e as { message?: string })?.message ?? '');

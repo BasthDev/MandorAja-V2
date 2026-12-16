@@ -308,7 +308,15 @@ export default function MandorProjectDetailScreen() {
 
   const handleMarkCompleted = async () => {
     if (!project) return;
-    Alert.alert('Selesaikan Proyek?', 'Proyek akan ditandai selesai dan masa garansi dimulai.', [
+    const pendingCount = expenses.filter((e) => e.status === 'pending').length;
+    const warnText =
+      pendingCount > 0
+        ? `\n\n⚠️ Masih ada ${pendingCount} pengajuan biaya menunggu approval admin.`
+        : '';
+    Alert.alert(
+      'Selesaikan Proyek?',
+      `Proyek akan ditandai selesai dan masa garansi dimulai.${warnText}`,
+      [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Selesaikan',

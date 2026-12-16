@@ -1,10 +1,13 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -12,7 +15,11 @@ import { Ionicons } from '@expo/vector-icons';
 import GradientHeader from '../../../../components/GradientHeader';
 import { Colors } from '../../../../lib/theme';
 import { supabase } from '../../../../lib/supabase';
-import { approveQuotation, fetchProjectById } from '../../../../lib/api';
+import {
+  approveQuotation,
+  fetchProjectById,
+  requestRabRevision,
+} from '../../../../lib/api';
 import type { Project } from '../../../../lib/types';
 
 interface RabItemView {
@@ -26,6 +33,7 @@ interface RabItemView {
 
 interface QuotationView {
   id: string;
+  status: string;
   baseAmount: number;
   serviceFee: number;
   totalAmount: number;
@@ -42,6 +50,9 @@ export default function ClientRabDetailScreen() {
   const [quotation, setQuotation] = React.useState<QuotationView | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [approving, setApproving] = React.useState(false);
+  const [showRevision, setShowRevision] = React.useState(false);
+  const [revisionNotes, setRevisionNotes] = React.useState('');
+  const [revising, setRevising] = React.useState(false);
 
   React.useEffect(() => {
     if (!id) return;
@@ -51,7 +62,7 @@ export default function ClientRabDetailScreen() {
           fetchProjectById(id),
           supabase
             .from('quotations')
-            .select('id, base_amount, service_fee, total_amount, items, admin_approved')
+            .select('id, status, base_amount, service_fee, total_amount, items, admin_approved')
             .eq('project_id', id)
             .eq('admin_approved', true)
             .order('version', { ascending: false })
@@ -62,6 +73,7 @@ export default function ClientRabDetailScreen() {
         if (q.data) {
           setQuotation({
             id: q.data.id as string,
+            status: q.data.status as string,
             baseAmount: Number(q.data.base_amount ?? 0),
             serviceFee: Number(q.data.service_fee ?? 0),
             totalAmount: Number(q.data.total_amount ?? 0),
@@ -85,6 +97,25 @@ export default function ClientRabDetailScreen() {
     } finally {
       setApproving(false);
       router.back();
+    }
+  };
+
+  const handleRevision = async () => {
+    if (!quotation) return;
+    const notes = revisionNotes.trim();
+    if (notes.length < 3) {
+      Alert.alert('Validasi', 'Tuliskan alasan revisi minimal 3 karakter.');
+      return;
+    }
+    setRevising(true);
+    try {
+      await requestRabRevision(quotation.id, notes);
+      setShowRevision(false);
+      router.back();
+    } catch (e) {
+      Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal mengirim permintaan revisi');
+    } finally {
+      setRevising(false);
     }
   };
 
@@ -163,27 +194,84 @@ export default function ClientRabDetailScreen() {
             </View>
           </View>
 
-          {project?.status === 'negotiating' ? (
-            <Pressable
-              disabled={approving}
-              onPress={handleApprove}
-              style={[styles.approveBtn, approving && { opacity: 0.6 }]}
-            >
-              <Text style={styles.approveBtnText}>
-                {approving ? 'Memproses...' : 'Setujui RAB'}
-              </Text>
-            </Pressable>
-          ) : project?.status === 'awaiting_dp' ? (
-            <View style={styles.dpBox}>
-              <Text style={styles.dpTitle}>Menunggu Pembayaran DP (30%)</Text>
-              <Text style={styles.dpDesc}>
-                Nominal DP: {formatRupiah(quotation.totalAmount * 0.3)}. Setelah transfer,
-                Admin akan memverifikasi agar pengerjaan segera dimulai.
+          {quotation.status === 'revision_requested' ? (
+            <View style={styles.revisionBox}>
+              <Ionicons name="construct-outline" size={18} color="#B45309" />
+              <Text style={styles.revisionText}>
+                RAB ini sedang dalam proses revisi oleh mandor. Versi baru akan
+                muncul di sini setelah admin menerbitkannya.
               </Text>
             </View>
+          ) : project?.status === 'negotiating' ? (
+            <>
+              <Pressable
+                disabled={approving}
+                onPress={handleApprove}
+                style={[styles.approveBtn, approving && { opacity: 0.6 }]}
+              >
+                <Text style={styles.approveBtnText}>
+                  {approving ? 'Memproses...' : 'Setujui RAB'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setShowRevision(true)}
+                style={styles.revisionBtn}
+              >
+                <Text style={styles.revisionBtnText}>Minta Revisi RAB</Text>
+              </Pressable>
+            </>
+          ) : project?.status === 'awaiting_dp' ? (
+            <>
+              <View style={styles.dpBox}>
+                <Text style={styles.dpTitle}>Menunggu Pembayaran DP (30%)</Text>
+                <Text style={styles.dpDesc}>
+                  Nominal DP: {formatRupiah(quotation.totalAmount * 0.3)}. Setelah transfer,
+                  Admin akan memverifikasi agar pengerjaan segera dimulai.
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setShowRevision(true)}
+                style={styles.revisionBtn}
+              >
+                <Text style={styles.revisionBtnText}>Minta Revisi RAB</Text>
+              </Pressable>
+            </>
           ) : null}
         </ScrollView>
       )}
+
+      <Modal visible={showRevision} transparent animationType="fade" onRequestClose={() => setShowRevision(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Minta Revisi RAB</Text>
+            <Text style={styles.modalDesc}>
+              Jelaskan bagian yang ingin diubah (item, harga, spesifikasi). Mandor akan
+              membuat penawaran versi baru untuk direview admin.
+            </Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Contoh: harga material bata terlalu tinggi, minta penyesuaian..."
+              placeholderTextColor={Colors.textMuted}
+              multiline
+              numberOfLines={4}
+              value={revisionNotes}
+              onChangeText={setRevisionNotes}
+            />
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => setShowRevision(false)} style={styles.modalCancel}>
+                <Text style={styles.modalCancelText}>Batal</Text>
+              </Pressable>
+              <Pressable
+                disabled={revising}
+                onPress={handleRevision}
+                style={[styles.modalSubmit, revising && { opacity: 0.6 }]}
+              >
+                <Text style={styles.modalSubmitText}>{revising ? 'Mengirim...' : 'Kirim'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -255,5 +343,68 @@ const styles = StyleSheet.create({
   },
   dpTitle: { fontSize: 13, fontWeight: '700', color: '#5B21B6' },
   dpDesc: { fontSize: 12, color: '#6D28D9', marginTop: 4, lineHeight: 17 },
+  revisionBtn: {
+    marginTop: 10,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+  },
+  revisionBtnText: { fontSize: 14, fontWeight: '700', color: Colors.textSecondary },
+  revisionBox: {
+    marginTop: 6,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'flex-start',
+  },
+  revisionText: { flex: 1, fontSize: 12, color: '#92400E', lineHeight: 17 },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.5)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: Colors.darkNavy },
+  modalDesc: { fontSize: 12, color: Colors.textSecondary, marginTop: 6, lineHeight: 17 },
+  modalInput: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 13,
+    minHeight: 90,
+    textAlignVertical: 'top',
+    color: Colors.darkNavy,
+  },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  modalCancel: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  modalCancelText: { fontSize: 13, fontWeight: '700', color: Colors.textSecondary },
+  modalSubmit: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: Colors.primaryRed,
+    alignItems: 'center',
+  },
+  modalSubmitText: { fontSize: 13, fontWeight: '700', color: '#fff' },
   emptyText: { fontSize: 14, color: Colors.textSecondary, textAlign: 'center' },
 });

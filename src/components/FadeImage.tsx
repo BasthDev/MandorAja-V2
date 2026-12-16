@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Image, ImageProps, StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Image, type ImageProps } from 'expo-image';
 
-interface Props extends Omit<ImageProps, 'source'> {
+interface Props extends Omit<ImageProps, 'source' | 'style' | 'placeholder'> {
   uri: string | null;
   placeholder?: React.ReactNode;
+  style?: StyleProp<ImageStyle>;
 }
 
 export default function FadeImage({ uri, placeholder, style, ...rest }: Props) {
@@ -22,6 +24,8 @@ export default function FadeImage({ uri, placeholder, style, ...rest }: Props) {
         {...rest}
         source={{ uri }}
         style={style}
+        cachePolicy="memory-disk"
+        transition={250}
         onLoad={() => setLoaded(true)}
       />
     </View>

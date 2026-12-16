@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Image,
@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -19,6 +19,7 @@ import { PROJECT_STATUS_LABEL } from '../../../lib/types';
 import {
   fetchApprovedQuotationForProject,
   fetchProjectPayments,
+  fetchUnreadChatCount,
   getPaymentProofUrl,
   getSignedPhotoUrls,
   submitPaymentProof,
@@ -42,6 +43,15 @@ export default function ProjectDetailScreen() {
   const [payments, setPayments] = useState<ProjectPayment[]>([]);
   const [uploadingPaymentId, setUploadingPaymentId] = useState<string | null>(null);
   const [proofUrls, setProofUrls] = useState<Record<string, string>>({});
+  const [unreadChat, setUnreadChat] = useState(0);
+
+  const projectId = project?.id;
+  useFocusEffect(
+    useCallback(() => {
+      if (!projectId) return;
+      fetchUnreadChatCount(projectId).then(setUnreadChat).catch(() => {});
+    }, [projectId]),
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -310,6 +320,24 @@ export default function ProjectDetailScreen() {
               Chat langsung dengan mandor terkait proyek ini
             </Text>
           </View>
+          {unreadChat > 0 && (
+            <View
+              style={{
+                backgroundColor: Colors.primaryRed,
+                borderRadius: 12,
+                minWidth: 22,
+                height: 22,
+                paddingHorizontal: 6,
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginRight: 6,
+              }}
+            >
+              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
+                {unreadChat > 99 ? '99+' : unreadChat}
+              </Text>
+            </View>
+          )}
           <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
         </Pressable>
 

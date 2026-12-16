@@ -15,7 +15,7 @@ export interface ChatBubbleProps {
     isFirstInGroup: boolean;
 }
 
-const ChatBubble = memo(({ item, mine, isFirstInGroup }: ChatBubbleProps) => {
+const ChatBubble = memo(function ChatBubble({ item, mine, isFirstInGroup }: ChatBubbleProps) {
     const bubbleBg = mine ? Colors.primaryRed : '#FFFFFF';
 
     return (

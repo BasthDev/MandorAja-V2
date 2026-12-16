@@ -10,7 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -32,6 +32,7 @@ import {
   fetchProjectById,
   fetchProjectExpenses,
   fetchProjectPayments,
+  fetchUnreadChatCount,
   fetchUnits,
   getSignedPhotoUrls,
   submitDailyLog,
@@ -66,6 +67,14 @@ export default function MandorProjectDetailScreen() {
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
   const [, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
+  const [unreadChat, setUnreadChat] = React.useState(0);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!id) return;
+      fetchUnreadChatCount(id).then(setUnreadChat).catch(() => {});
+    }, [id]),
+  );
 
   // RAB Builder state
   const [units, setUnits] = React.useState<UnitOption[]>([]);
@@ -792,6 +801,24 @@ export default function MandorProjectDetailScreen() {
               <Text style={styles.sectionTitle}>Diskusi Proyek</Text>
               <Text style={styles.desc}>Chat langsung dengan client terkait proyek ini</Text>
             </View>
+            {unreadChat > 0 && (
+              <View
+                style={{
+                  backgroundColor: Colors.primaryRed,
+                  borderRadius: 12,
+                  minWidth: 22,
+                  height: 22,
+                  paddingHorizontal: 6,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 6,
+                }}
+              >
+                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
+                  {unreadChat > 99 ? '99+' : unreadChat}
+                </Text>
+              </View>
+            )}
             <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
           </Pressable>
 

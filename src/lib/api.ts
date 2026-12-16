@@ -1,5 +1,7 @@
 import { File } from 'expo-file-system';
 import { supabase } from './supabase';
+import { cachedFetch } from './cache';
+import { sanitizeText } from './security';
 import { base64ToArrayBuffer, friendlyError, isWithinIndonesiaBounds } from './utils';
 import { projectFromJson, type Project, type UserRole } from './types';
 
@@ -119,18 +121,21 @@ export async function fetchProjects(): Promise<Project[]> {
 }
 
 export async function getSignedPhotoUrls(paths: string[]): Promise<string[]> {
-  const urls: string[] = [];
-  for (const path of paths) {
-    try {
-      const { data } = await supabase.storage
-        .from('project-photos')
-        .createSignedUrl(path, 3600);
-      if (data?.signedUrl) urls.push(data.signedUrl);
-    } catch {
-      // skip failed url
-    }
-  }
-  return urls;
+  const results = await Promise.all(
+    paths.map((path) =>
+      cachedFetch(`signedUrl:${path}`, 45 * 60 * 1000, async () => {
+        try {
+          const { data } = await supabase.storage
+            .from('project-photos')
+            .createSignedUrl(path, 3600);
+          return data?.signedUrl ?? '';
+        } catch {
+          return '';
+        }
+      }),
+    ),
+  );
+  return results.filter(Boolean);
 }
 
 export async function createProjectRequest(params: {
@@ -917,7 +922,7 @@ export async function fetchChatMessages(projectId: string): Promise<ChatMessage[
 }
 
 export async function sendChatMessage(projectId: string, content: string): Promise<void> {
-  const trimmed = content.trim();
+  const trimmed = sanitizeText(content, 2000);
   if (!trimmed) return;
   try {
     const {

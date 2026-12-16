@@ -51,7 +51,15 @@ export default function ChatScreen() {
       ]);
       setProject(proj);
       markChatMessagesSeen(projectId);
-      setMessages(msgs);
+      setMessages((prev) => {
+        const seenIds = new Set(msgs.map((m) => m.id));
+        const pendingOptimistic = prev.filter(
+          (m) =>
+            m.id.startsWith('temp-') &&
+            !msgs.some((srv) => srv.senderId === uid && srv.content === m.content),
+        );
+        return [...msgs.filter((m, idx, arr) => arr.findIndex((x) => x.id === m.id) === idx && seenIds.has(m.id)), ...pendingOptimistic];
+      });
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat percakapan.');
@@ -89,12 +97,25 @@ export default function ChatScreen() {
   const handleSend = async () => {
     const text = input.trim();
     if (!text || !projectId || sending) return;
+    const tempId = `temp-${Date.now()}`;
+    const optimisticMsg: ChatMessage = {
+      id: tempId,
+      projectId,
+      senderId: meId ?? '',
+      senderName: 'Anda',
+      messageType: 'text',
+      content: text,
+      quotationId: null,
+      createdAt: new Date().toISOString(),
+    };
     setSending(true);
     setInput('');
+    setMessages((prev) => [...prev, optimisticMsg]);
     try {
       await sendChatMessage(projectId, text);
       await load();
     } catch (e) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setInput(text);
       setError(e instanceof Error ? e.message : 'Gagal mengirim pesan.');
     } finally {

@@ -3,5 +3,5 @@
   "compilerOptions": {
     "strict": true
   },
-  "exclude": ["admin-web", "node_modules"]
+  "exclude": ["admin-web", "node_modules", "supabase/functions"]
 }

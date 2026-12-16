@@ -50,7 +50,7 @@ export default function GradientHeader({
           source={require('../../assets/bg.png')}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"
-          tintColor="rgba(255,255,255,0.15)"
+          tintColor="rgba(255,255,255,0.18)"
         />
         <View style={[styles.content, { paddingTop: insets.top + 16 }]}>
           <FadeSlideIn beginY={-8} duration={400}>

@@ -146,7 +146,7 @@ export default function ChatScreen() {
             ListEmptyComponent={
               <View style={styles.emptyWrap}>
                 <Text style={styles.emptyText}>
-                  Belum ada pesan. Sapa mandor/client Anda di sini.
+                  Belum ada pesan. Kirim pesan pertama Anda di sini.
                 </Text>
               </View>
             }

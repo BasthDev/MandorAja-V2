@@ -4,7 +4,7 @@ export const Colors = {
   darkNavy: '#1B263B',
   surfaceWhite: '#FFFFFF',
   backgroundLight: '#F7F8FA',
-  bgGradient: ['#FFFFFF', '#F1F5F9'] as const,
+  bgGradient: ['#FFFFFF', '#FDF2F2'] as const,
   borderLight: '#E0E4EA',
   borderCard: '#EAECEF',
   textSecondary: 'rgba(0,0,0,0.54)',

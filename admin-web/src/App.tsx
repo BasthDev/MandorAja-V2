@@ -347,6 +347,7 @@ export default function App() {
           quotations={quotations}
           dailyLogs={dailyLogs}
           payments={payments}
+          expenses={expenses}
           users={users}
           onClose={() => setSelectedProject(null)}
         />

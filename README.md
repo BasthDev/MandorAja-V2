@@ -272,14 +272,16 @@ custom — client talk langsung ke Supabase dengan anon key; keamanan murni RLS.
 | `012_payments_dp_flow.sql` | Policy INSERT/UPDATE `payments` (client upload bukti DP) + bucket `payment-proofs` |
 | `013_chat_mandor_access.sql` | RLS `chat_messages`: mandor assigned boleh SELECT + INSERT text/image (client tetap bisa sampai masa garansi) |
 | `014_expenses_admin_update_and_realtime.sql` | `chat_messages` masuk publication `supabase_realtime` (chat realtime) + GRANT/policy UPDATE `project_expenses` untuk admin approve/reject |
+| `015_cash_visibility_and_client_update_lockdown.sql` | **Lockdown RLS client**: client UPDATE `quotations`/`projects` hanya kolom yang aman (approve RAB wajib lewat RPC `rpc_approve_quotation`); `quotations_select` diperketat (tidak lagi `USING (true)`); policy SELECT `payments` untuk mandor (rekonsiliasi kas) |
 
 ⚠️ **Wajib dijalankan manual** di Supabase Dashboard → SQL Editor secara berurutan.
-Status: **001–013 sudah dijalankan**; **014 perlu di-run** (realtime chat + admin approve expenses).
+Status: **001–014 sudah dijalankan**; **015 perlu di-run** (keamanan RLS — penting sebelum produksi).
 
 ### Konfigurasi
 
-- **App**: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-  (fallback hardcoded di `src/lib/supabase.ts` — project `ndjziuriqmcbbutpcvch`).
+- **App**: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` di `.env`
+  (jangan commit `.env`; lihat `.env.example`). `src/lib/supabase.ts` **env-only** —
+  throw error eksplisit saat startup jika env kosong (tidak ada fallback hardcoded).
 - **Admin web**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` di `admin-web/.env`.
 - **Auth**: email+password, OTP 6 digit via email (Resend SMTP), phone disimpan
   format `62xxx` (cek `profiles.phone ~ '^62[0-9]{8,13}$'`).
@@ -315,6 +317,7 @@ Verifikasi terakhir: `tsc` ✅ `expo lint` ✅ (app); admin-web `tsc -b` + `oxli
 | Chat proyek | **Selesai (v2)** | `/chat/[projectId]` shared client↔mandor via **Supabase Realtime** postgres_changes. Next: kirim gambar, "tag proyek" lintas sesi, unread badge |
 | Payment gateway (Midtrans/Xendit/dsb.) | **Nanti** | DP & termin via gateway; `payments` + `payment-proofs` sudah jadi fallback manual |
 | Pengajuan biaya mandor (`project_expenses`) | **Selesai (v1)** | Mandor: form di detail proyek (tipe/desc/nominal/struk opsional) → `expense-receipts`; admin web: antrean approve/tolak di tab Verifikasi |
+| Ringkasan kas proyek | **Selesai (v1)** | "Ringkasan Kas" di modal detail admin + grid kas di detail mandor: Dana Masuk (payments verified) vs Biaya Disetujui (expenses approved) vs Menunggu vs **Sisa Kas** + pagu RAB modal |
 | Notifikasi push | Infrastruktur siap | `push_tokens` ada; perlu setup Expo push / FCM |
 | Deploy admin-web | Belum | `npm run build` → hosting statis (Vercel/Netlify/VM) |
 | Admin di mobile | Tidak direncanakan | Admin sengaja dibatasi ke web (mobile auto sign-out role admin) |
@@ -339,3 +342,9 @@ Verifikasi terakhir: `tsc` ✅ `expo lint` ✅ (app); admin-web `tsc -b` + `oxli
 8. **`surveyor_id` vs `mandor_id`** — `handleAssignMandor` di web sudah
    diperbaiki: hanya mengisi `surveyor_id` jika masih NULL (tidak menimpa
    surveyor yang sudah klaim). `audit_logs` belum ditampilkan di web.
+9. **Approve RAB wajib lewat RPC** — `api.ts approveQuotation()` hanya memanggil
+   `rpc_approve_quotation` (validasi versi terbaru + auto-insert payments +
+   audit log). Jangan tambahkan fallback UPDATE langsung — migrasi 015 sudah
+   mengunci UPDATE client di `quotations`/`projects` ke kolom aman.
+10. **`quotations_select` tidak lagi `USING (true)`** (migrasi 015) — sebelum itu
+    semua user login bisa membaca harga RAB semua proyek.

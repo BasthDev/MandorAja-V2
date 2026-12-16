@@ -246,27 +246,16 @@ export async function fetchApprovedQuotationForProject(
   }
 }
 
-export async function approveQuotation(quotationId: string, projectId?: string) {
+export async function approveQuotation(quotationId: string) {
   try {
-    const { error: rpcErr } = await supabase.rpc('rpc_approve_quotation', {
+    // Wajib lewat RPC SECURITY DEFINER — memvalidasi client pemilik, status
+    // project 'negotiating', quotation versi terbaru 'sent', lalu update
+    // quotation + project + insert termin payments + audit log.
+    // Tidak ada fallback update langsung (ditutup migrasi 015).
+    const { error } = await supabase.rpc('rpc_approve_quotation', {
       p_quotation_id: quotationId,
     });
-    if (!rpcErr) return;
-
-    // Fallback direct update jika RPC tidak tersedia / gagal
-    const { error: qErr } = await supabase
-      .from('quotations')
-      .update({ status: 'approved' })
-      .eq('id', quotationId);
-    if (qErr) throw qErr;
-
-    if (projectId) {
-      const { error: pErr } = await supabase
-        .from('projects')
-        .update({ status: 'awaiting_dp' })
-        .eq('id', projectId);
-      if (pErr) throw pErr;
-    }
+    if (error) throw error;
   } catch (e: unknown) {
     console.error('[approveQuotation] error:', e);
     const detail =

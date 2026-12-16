@@ -78,7 +78,7 @@ export default function ClientRabDetailScreen() {
     if (!quotation || !id) return;
     setApproving(true);
     try {
-      await approveQuotation(quotation.id, id);
+      await approveQuotation(quotation.id);
       setProject((prev) => (prev ? { ...prev, status: 'awaiting_dp' } : prev));
     } catch {
       // fallback: tetap kembali, status mungkin sudah berubah

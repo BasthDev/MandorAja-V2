@@ -29,12 +29,14 @@ import {
   claimProjectForSurvey,
   fetchProjectById,
   fetchProjectExpenses,
+  fetchProjectPayments,
   fetchUnits,
   getSignedPhotoUrls,
   submitDailyLog,
   submitProjectRab,
   updateProjectStatus,
   type ProjectExpense,
+  type ProjectPayment,
   type UnitOption,
 } from '../../../lib/api';
 import { supabase } from '../../../lib/supabase';
@@ -82,6 +84,7 @@ export default function MandorProjectDetailScreen() {
 
   // Project expenses state
   const [expenses, setExpenses] = React.useState<ProjectExpense[]>([]);
+  const [payments, setPayments] = React.useState<ProjectPayment[]>([]);
   const [showExpenseModal, setShowExpenseModal] = React.useState(false);
 
   const sortedUnits = React.useMemo(
@@ -104,6 +107,7 @@ export default function MandorProjectDetailScreen() {
       const unitList = await fetchUnits();
       setUnits(unitList);
       setExpenses(await fetchProjectExpenses(id));
+      setPayments(await fetchProjectPayments(id));
     } catch (e) {
       Alert.alert('Error', e instanceof Error ? e.message : 'Gagal memuat proyek');
     } finally {
@@ -123,7 +127,7 @@ export default function MandorProjectDetailScreen() {
           const urls = await getSignedPhotoUrls(p.photoPaths);
           if (active) setPhotoUrls(urls);
         }
-        const [unitList, existingQ, expList] = await Promise.all([
+        const [unitList, existingQ, expList, payList] = await Promise.all([
           fetchUnits(),
           supabase
             .from('quotations')
@@ -133,10 +137,12 @@ export default function MandorProjectDetailScreen() {
             .limit(1)
             .maybeSingle(),
           fetchProjectExpenses(id),
+          fetchProjectPayments(id),
         ]);
         if (!active) return;
         setUnits(unitList);
         setExpenses(expList);
+        setPayments(payList);
         setHasSubmittedRab(Boolean(existingQ.data));
         if (existingQ.data && Array.isArray(existingQ.data.items)) {
           setSubmittedRabItems(existingQ.data.items);
@@ -349,6 +355,19 @@ export default function MandorProjectDetailScreen() {
   }
 
   const rabTotal = rabItems.reduce((sum, r) => sum + r.volume * r.unitPrice, 0);
+
+  // Rekonsiliasi kas proyek
+  const danaMasuk = payments
+    .filter((p) => p.status === 'verified')
+    .reduce((s, p) => s + p.amount, 0);
+  const biayaDisetujui = expenses
+    .filter((e) => e.status === 'approved')
+    .reduce((s, e) => s + e.amount, 0);
+  const biayaMenunggu = expenses
+    .filter((e) => e.status === 'pending')
+    .reduce((s, e) => s + e.amount, 0);
+  const sisaKas = danaMasuk - biayaDisetujui;
+  const paguModal = submittedRabItems.reduce((s, i) => s + Number(i.total_price || 0), 0);
 
   return (
     <View style={styles.container}>
@@ -676,6 +695,29 @@ export default function MandorProjectDetailScreen() {
                 <Text style={styles.expenseAddText}>Ajukan</Text>
               </Pressable>
             </View>
+            <View style={styles.cashGrid}>
+              <View style={styles.cashCell}>
+                <Text style={styles.cashLabel}>Dana Masuk</Text>
+                <Text style={styles.cashValue}>{formatRupiah(danaMasuk)}</Text>
+              </View>
+              <View style={styles.cashCell}>
+                <Text style={styles.cashLabel}>Biaya Disetujui</Text>
+                <Text style={styles.cashValue}>{formatRupiah(biayaDisetujui)}</Text>
+              </View>
+              <View style={styles.cashCell}>
+                <Text style={styles.cashLabel}>Menunggu</Text>
+                <Text style={styles.cashValue}>{formatRupiah(biayaMenunggu)}</Text>
+              </View>
+              <View style={[styles.cashCell, sisaKas < 0 && { backgroundColor: '#FEF2F2' }]}>
+                <Text style={styles.cashLabel}>Sisa Kas</Text>
+                <Text style={[styles.cashValue, sisaKas < 0 && { color: '#B91C1C' }]}>
+                  {formatRupiah(sisaKas)}
+                </Text>
+              </View>
+            </View>
+            {paguModal > 0 && (
+              <Text style={styles.cashPagu}>Pagu RAB modal: {formatRupiah(paguModal)}</Text>
+            )}
             {expenses.length === 0 ? (
               <Text style={styles.desc}>Belum ada pengajuan biaya untuk proyek ini.</Text>
             ) : (
@@ -1023,4 +1065,22 @@ const styles = StyleSheet.create({
   expenseStatus: { fontSize: 11, fontWeight: '700', color: '#B45309' },
   expenseDesc: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   expenseAmount: { fontSize: 13, fontWeight: '700', color: Colors.primaryRed, marginTop: 4 },
+  cashGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  cashCell: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  cashLabel: { fontSize: 10, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase' },
+  cashValue: { fontSize: 13, fontWeight: '800', color: Colors.darkNavy, marginTop: 3 },
+  cashPagu: { fontSize: 11, color: Colors.textMuted, marginBottom: 4 },
 });

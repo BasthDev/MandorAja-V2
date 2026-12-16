@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { X, MapPin, User, HardHat, FileText, Image as ImageIcon, Wallet } from 'lucide-react';
+import { X, MapPin, User, HardHat, FileText, Image as ImageIcon, Wallet, Banknote } from 'lucide-react';
 import StorageGallery from './StorageGallery';
 import PaymentProofThumb from './PaymentProofThumb';
-import { STATUS_META, type DailyLogRow, type PaymentRow, type ProfileRow, type ProjectRow, type QuotationRow } from '../lib/types';
+import { STATUS_META, type DailyLogRow, type ExpenseRow, type PaymentRow, type ProfileRow, type ProjectRow, type QuotationRow } from '../lib/types';
 
 const PAYMENT_STATUS_META: Record<string, { label: string; cls: string }> = {
   unpaid: { label: 'Belum Bayar', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
@@ -27,6 +27,7 @@ export default function ProjectDetailModal({
   quotations,
   dailyLogs,
   payments,
+  expenses,
   users,
   onClose,
 }: {
@@ -34,6 +35,7 @@ export default function ProjectDetailModal({
   quotations: QuotationRow[];
   dailyLogs: DailyLogRow[];
   payments: PaymentRow[];
+  expenses: ExpenseRow[];
   users: ProfileRow[];
   onClose: () => void;
 }) {
@@ -42,7 +44,21 @@ export default function ProjectDetailModal({
     .filter((l) => l.project_id === project.id)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   const projPayments = payments.filter((p) => p.project_id === project.id);
+  const projExpenses = expenses.filter((e) => e.project_id === project.id);
   const surveyPhotos = project.photo_paths ?? [];
+
+  // Rekonsiliasi kas proyek
+  const danaMasuk = projPayments
+    .filter((p) => p.status === 'verified')
+    .reduce((s, p) => s + Number(p.amount || 0), 0);
+  const biayaDisetujui = projExpenses
+    .filter((e) => e.status === 'approved')
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+  const biayaMenunggu = projExpenses
+    .filter((e) => e.status === 'pending')
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+  const sisaKas = danaMasuk - biayaDisetujui;
+  const paguRab = q ? Number(q.total_amount || q.base_amount || 0) : 0;
 
   const clientName = users.find((u) => u.id === project.client_id)?.full_name;
   const mandorName = users.find((u) => u.id === project.mandor_id)?.full_name;
@@ -201,6 +217,43 @@ export default function ProjectDetailModal({
               </div>
             </>
           )}
+        </section>
+
+        {/* Ringkasan Kas */}
+        <section className="space-y-3">
+          <SectionTitle icon={<Banknote className="w-4 h-4" />}>Ringkasan Kas Proyek</SectionTitle>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
+              <p className="text-[11px] font-medium text-emerald-700 uppercase">Dana Masuk</p>
+              <p className="text-sm font-bold text-emerald-800 mt-0.5">
+                Rp {danaMasuk.toLocaleString('id-ID')}
+              </p>
+              <p className="text-[10px] text-emerald-600">pembayaran terverifikasi</p>
+            </div>
+            <div className="bg-blue-50 border border-blue-100 rounded-xl p-3">
+              <p className="text-[11px] font-medium text-blue-700 uppercase">Biaya Disetujui</p>
+              <p className="text-sm font-bold text-blue-800 mt-0.5">
+                Rp {biayaDisetujui.toLocaleString('id-ID')}
+              </p>
+              <p className="text-[10px] text-blue-600">expense approved</p>
+            </div>
+            <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
+              <p className="text-[11px] font-medium text-amber-700 uppercase">Menunggu Approval</p>
+              <p className="text-sm font-bold text-amber-800 mt-0.5">
+                Rp {biayaMenunggu.toLocaleString('id-ID')}
+              </p>
+              <p className="text-[10px] text-amber-600">expense pending</p>
+            </div>
+            <div className={`rounded-xl p-3 border ${sisaKas < 0 ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'}`}>
+              <p className={`text-[11px] font-medium uppercase ${sisaKas < 0 ? 'text-rose-700' : 'text-slate-500'}`}>Sisa Kas</p>
+              <p className={`text-sm font-bold mt-0.5 ${sisaKas < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                Rp {sisaKas.toLocaleString('id-ID')}
+              </p>
+              <p className={`text-[10px] ${sisaKas < 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                {sisaKas < 0 ? 'melebihi dana masuk!' : `dari pagu Rp ${paguRab.toLocaleString('id-ID')}`}
+              </p>
+            </div>
+          </div>
         </section>
 
         {/* Pembayaran */}

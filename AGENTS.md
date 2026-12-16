@@ -34,6 +34,12 @@ Run lint and typecheck before declaring any task done.
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
 Docs: https://docs.expo.dev/eas/index.md
 
+## Project notes
+
+- Android release builds: `cd android && ./gradlew assembleRelease` (or `scripts/build-release.ps1` on Windows). The Sentry source-map upload step requires `SENTRY_AUTH_TOKEN` in the environment — get it via `sentry auth token` after `sentry auth login`.
+- `android/` is committed and built directly, but `expo prebuild` regenerates it. Native customizations must live in config plugins under `plugins/` (e.g. `withAndroidSigning`, `withTrimPermissions`, `withProguardRules`) — edits inside `android/` are lost on prebuild.
+- R8 release builds need the Room/WorkManager keep rules in `plugins/withProguardRules.js`; without them the app crashes on launch (`WorkDatabase.canonicalName`).
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.

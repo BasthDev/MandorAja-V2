@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useFocusEffect , router } from 'expo-router';
+import { useFocusEffect, router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import {
@@ -87,7 +87,7 @@ export default function ClientHomeScreen() {
     <LinearGradient colors={Colors.bgGradient} style={styles.container}>
       <GradientHeader
         title={userName}
-        subtitle="Pantau progres & penawaran RAB Anda"
+        subtitle="Pantau progres proyek Anda"
         avatarText={userName.charAt(0).toUpperCase() || 'M'}
         avatarUrl={profile?.avatarUrl ?? null}
         trailing={

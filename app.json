@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "id.mandoraja.app"
+      "package": "id.mandoraja.app",
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -34,7 +35,8 @@
         }
       ],
       "expo-font",
-      "expo-image"
+      "expo-image",
+      "./plugins/withAndroidSigning"
     ],
     "scheme": "mandorajav2"
   }

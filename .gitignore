@@ -42,3 +42,7 @@ yarn-error.*
 
 # environment variables
 .env
+
+# Android release signing
+*.keystore
+keystore.properties

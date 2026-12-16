@@ -1,7 +1,6 @@
 import React, { forwardRef, useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -20,6 +19,7 @@ import { Menu, TextInput as PaperTextInput } from 'react-native-paper';
 import { Colors } from '../lib/theme';
 import { createProjectRequest, type PickedPhoto } from '../lib/api';
 import MapLocationPicker, { type PickedLocation } from './MapLocationPicker';
+import OptionPickerDialog from './OptionPickerDialog';
 import PressableButton from './PressableButton';
 
 const CATEGORIES = [
@@ -49,6 +49,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     const [inlineError, setInlineError] = useState<string | null>(null);
     const [showMap, setShowMap] = useState(false);
     const [menuVisible, setMenuVisible] = useState(false);
+    const [photoDialogVisible, setPhotoDialogVisible] = useState(false);
 
     const snapPoints = React.useMemo(() => ['92%'], []);
 
@@ -83,7 +84,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     const pickFromCamera = async () => {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Izin Diperlukan', 'Izin kamera diperlukan untuk mengambil foto.');
+        setInlineError('Izin kamera diperlukan untuk mengambil foto.');
         return;
       }
       const res = await ImagePicker.launchCameraAsync({ quality: 0.75 });
@@ -100,16 +101,12 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
       if (!result.canceled) appendPhotos(result.assets);
     };
 
-    const pickPhotos = () => {
+    const openPhotoMenu = () => {
       if (photos.length >= 5) {
         setInlineError('Maksimal 5 foto kondisi awal.');
         return;
       }
-      Alert.alert('Tambah Foto Kondisi', 'Ambil foto dari mana?', [
-        { text: 'Kamera', onPress: () => void pickFromCamera() },
-        { text: 'Galeri', onPress: () => void pickFromGallery() },
-        { text: 'Batal', style: 'cancel' },
-      ]);
+      setPhotoDialogVisible(true);
     };
 
     const submit = async () => {
@@ -255,7 +252,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
               </Text>
             </Pressable>
 
-            <Pressable style={styles.outlineBtn} onPress={pickPhotos}>
+            <Pressable style={styles.outlineBtn} onPress={openPhotoMenu}>
               <Ionicons name="image-outline" size={20} color={Colors.darkNavy} />
               <Text style={styles.outlineBtnText}>
                 Tambah Foto Kondisi ({photos.length}/5) *
@@ -301,6 +298,17 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
             setLoc(picked);
             setHasPickedLocation(true);
           }}
+        />
+
+        <OptionPickerDialog
+          visible={photoDialogVisible}
+          title="Tambah Foto Kondisi"
+          message="Apakah Anda yakin ingin keluar dari MandorAja?"
+          onClose={() => setPhotoDialogVisible(false)}
+          options={[
+            { label: 'Kamera', icon: 'camera', onPress: () => void pickFromCamera() },
+            { label: 'Galeri', icon: 'images', onPress: () => void pickFromGallery() },
+          ]}
         />
       </>
     );

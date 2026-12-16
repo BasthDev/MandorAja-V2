@@ -13,6 +13,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Colors } from '../../../lib/theme';
+import FadeSlideIn from '../../../components/FadeSlideIn';
 import type { Project } from '../../../lib/types';
 import { PROJECT_STATUS_LABEL } from '../../../lib/types';
 import {
@@ -171,6 +172,7 @@ export default function ProjectDetailScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.scroll}>
+        <FadeSlideIn beginY={14}>
         <View style={[styles.card, { marginTop: 0 }]}>
           <Text style={styles.cardTitle}>Informasi Proyek</Text>
 
@@ -314,6 +316,7 @@ export default function ProjectDetailScreen() {
         <View style={{ marginHorizontal: 20, marginTop: 14 }}>
           <ProjectLogTimeline projectId={p.id} />
         </View>
+        </FadeSlideIn>
       </ScrollView>
 
       <PhotoViewer

@@ -18,6 +18,7 @@ import { normalizeIndonesianPhone } from '../lib/utils';
 import { useAuth } from '../lib/auth';
 import GradientHeader from '../components/GradientHeader';
 import FadeImage from '../components/FadeImage';
+import FadeSlideIn from '../components/FadeSlideIn';
 import PressableButton from '../components/PressableButton';
 
 export default function ProfileScreen() {
@@ -31,7 +32,7 @@ export default function ProfileScreen() {
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const initializedRef = useRef(false);
 
-  const displayName = profile?.fullName || 'Pengguna';
+  const displayName = profile?.fullName || '';
 
   const normalizedPhonePreview = normalizeIndonesianPhone(phone);
   const isDirty =
@@ -129,7 +130,8 @@ export default function ProfileScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={styles.avatarWrap}>
+        <FadeSlideIn beginY={14}>
+          <View style={styles.avatarWrap}>
           <Pressable onPress={pickAvatar} style={styles.avatarPress}>
             {avatarUri ? (
               <FadeImage uri={avatarUri} style={styles.bigAvatar} />
@@ -148,6 +150,7 @@ export default function ProfileScreen() {
           </Pressable>
           <Text style={styles.avatarHint}>Ketuk untuk ganti foto profil</Text>
         </View>
+        </FadeSlideIn>
 
         {message ? (
           <View style={[styles.msgBox, message.error ? styles.msgError : styles.msgOk]}>

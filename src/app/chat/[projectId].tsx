@@ -114,7 +114,7 @@ export default function ChatScreen() {
     <View style={styles.container}>
       <GradientHeader
         title="Diskusi Proyek"
-        subtitle={project ? `${project.title} • ${PROJECT_STATUS_LABEL[project.status]}` : 'Memuat...'}
+        subtitle={project ? `${project.title} • ${PROJECT_STATUS_LABEL[project.status]}` : ''}
         leading={
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />

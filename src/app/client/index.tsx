@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect , router } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import {
   ActivityIndicator,
@@ -27,7 +28,7 @@ export default function ClientHomeScreen() {
   const { signOut: authSignOut, profile, refreshProfile } = useAuth();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [userName, setUserName] = useState('Pengguna MandorAja');
+  const [userName, setUserName] = useState(profile?.fullName ?? '');
   const sheetRef = useRef<BottomSheetModal>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
@@ -130,7 +131,11 @@ export default function ClientHomeScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
           }
-          renderItem={({ item }) => <ProjectCard project={item} onPress={() => openProject(item)} />}
+          renderItem={({ item, index }) => (
+            <FadeSlideIn beginY={14} delay={Math.min(index * 50, 300)}>
+              <ProjectCard project={item} onPress={() => openProject(item)} />
+            </FadeSlideIn>
+          )}
         />
       )}
 

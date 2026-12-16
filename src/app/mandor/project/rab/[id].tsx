@@ -10,6 +10,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import GradientHeader from '../../../../components/GradientHeader';
+import FadeSlideIn from '../../../../components/FadeSlideIn';
 import { Colors } from '../../../../lib/theme';
 import { supabase } from '../../../../lib/supabase';
 
@@ -72,7 +73,8 @@ export default function MandorRabDetailScreen() {
             </View>
           ) : (
             items.map((it, idx) => (
-              <View key={idx} style={styles.card}>
+              <FadeSlideIn key={idx} beginY={14} delay={Math.min(idx * 50, 300)}>
+              <View style={styles.card}>
                 <Text style={styles.itemBadge}>Item #{idx + 1}</Text>
 
                 <Text style={styles.label}>Uraian Pekerjaan</Text>
@@ -107,6 +109,7 @@ export default function MandorRabDetailScreen() {
                   </Text>
                 </View>
               </View>
+              </FadeSlideIn>
             ))
           )}
 

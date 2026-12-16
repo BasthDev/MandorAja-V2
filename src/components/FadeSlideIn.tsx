@@ -5,6 +5,7 @@ interface Props {
   children: React.ReactNode;
   beginY?: number;
   duration?: number;
+  delay?: number;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -12,6 +13,7 @@ export default function FadeSlideIn({
   children,
   beginY = -20,
   duration = 350,
+  delay = 0,
   style,
 }: Props) {
   const [progress] = useState(() => new Animated.Value(0));
@@ -20,10 +22,11 @@ export default function FadeSlideIn({
     Animated.timing(progress, {
       toValue: 1,
       duration,
+      delay,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
-  }, [progress, duration]);
+  }, [progress, duration, delay]);
 
   return (
     <Animated.View

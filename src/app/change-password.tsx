@@ -15,6 +15,7 @@ import { Colors } from '../lib/theme';
 import { changePassword } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import GradientHeader from '../components/GradientHeader';
+import FadeSlideIn from '../components/FadeSlideIn';
 import PressableButton from '../components/PressableButton';
 
 export default function ChangePasswordScreen() {
@@ -77,6 +78,7 @@ export default function ChangePasswordScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <FadeSlideIn beginY={14}>
         {message ? (
           <View style={[styles.msgBox, message.error ? styles.msgError : styles.msgOk]}>
             <Text style={[styles.msgText, message.error && { color: Colors.primaryRed }]}>
@@ -100,6 +102,7 @@ export default function ChangePasswordScreen() {
             <Text style={styles.btnText}>Simpan Password</Text>
           )}
         </PressableButton>
+        </FadeSlideIn>
       </ScrollView>
     </LinearGradient>
   );

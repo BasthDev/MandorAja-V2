@@ -79,58 +79,56 @@ export default function ProjectLogTimeline({ projectId }: { projectId: string })
   if (logs.length === 0) return null;
 
   return (
-    <View>
-      <Text style={styles.sectionTitle}>Riwayat Laporan</Text>
-      <View style={styles.card}>
-        {logs.map((log, i) => {
-          const isLatest = i === 0;
-          const isLast = i === logs.length - 1;
-          return (
-            <View key={log.id} style={styles.item}>
-              <View style={styles.rail}>
-                <View style={[styles.ring, isLatest && styles.ringActive]}>
-                  <View style={[styles.dot, isLatest && styles.dotActive]} />
+    <View style={styles.card}>
+      <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>Riwayat Laporan</Text>
+      {logs.map((log, i) => {
+        const isLatest = i === 0;
+        const isLast = i === logs.length - 1;
+        return (
+          <View key={log.id} style={styles.item}>
+            <View style={styles.rail}>
+              <View style={[styles.ring, isLatest && styles.ringActive]}>
+                <View style={[styles.dot, isLatest && styles.dotActive]} />
+              </View>
+              {!isLast ? <View style={styles.line} /> : null}
+            </View>
+
+            <View style={[styles.content, !isLast && styles.contentBorder]}>
+              <View style={styles.headRow}>
+                <View style={[styles.progressBadge, isLatest && styles.progressBadgeActive]}>
+                  <Text style={[styles.progressText, isLatest && styles.progressTextActive]}>
+                    {log.progressPercent}%
+                  </Text>
                 </View>
-                {!isLast ? <View style={styles.line} /> : null}
+                <Text style={styles.logTitle}>Laporan Progress</Text>
               </View>
 
-              <View style={[styles.content, !isLast && styles.contentBorder]}>
-                <View style={styles.headRow}>
-                  <View style={[styles.progressBadge, isLatest && styles.progressBadgeActive]}>
-                    <Text style={[styles.progressText, isLatest && styles.progressTextActive]}>
-                      {log.progressPercent}%
-                    </Text>
-                  </View>
-                  <Text style={styles.logTitle}>Laporan Progress</Text>
+              <Text style={styles.notes}>{log.notes}</Text>
+
+              {log.photoUrls.length > 0 ? (
+                <View style={styles.photoRow}>
+                  {log.photoUrls.map((uri, pi) => (
+                    <Pressable
+                      key={pi}
+                      onPress={() => setViewer({ urls: log.photoUrls, index: pi })}
+                    >
+                      <Image source={{ uri }} style={styles.thumb} />
+                    </Pressable>
+                  ))}
                 </View>
+              ) : null}
 
-                <Text style={styles.notes}>{log.notes}</Text>
-
-                {log.photoUrls.length > 0 ? (
-                  <View style={styles.photoRow}>
-                    {log.photoUrls.map((uri, pi) => (
-                      <Pressable
-                        key={pi}
-                        onPress={() => setViewer({ urls: log.photoUrls, index: pi })}
-                      >
-                        <Image source={{ uri }} style={styles.thumb} />
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-
-                <View style={styles.metaRow}>
-                  <Text style={[styles.actor, isLatest && { color: Colors.primaryRed }]}>
-                    oleh {log.mandorName}
-                  </Text>
-                  <Text style={styles.sep}>·</Text>
-                  <Text style={styles.date}>{formatDate(log.createdAt)}</Text>
-                </View>
+              <View style={styles.metaRow}>
+                <Text style={[styles.actor, isLatest && { color: Colors.primaryRed }]}>
+                  oleh {log.mandorName}
+                </Text>
+                <Text style={styles.sep}>·</Text>
+                <Text style={styles.date}>{formatDate(log.createdAt)}</Text>
               </View>
             </View>
-          );
-        })}
-      </View>
+          </View>
+        );
+      })}
 
       <PhotoViewer
         urls={viewer?.urls ?? []}
@@ -211,6 +209,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    marginTop: 3,
   },
   progressBadge: {
     backgroundColor: '#F3F4F6',

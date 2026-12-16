@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Menu, TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from '../../../components/GradientHeader';
+import FadeSlideIn from '../../../components/FadeSlideIn';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
 import ExpenseRequestModal from '../../../components/ExpenseRequestModal';
@@ -63,7 +64,7 @@ export default function MandorProjectDetailScreen() {
   const [project, setProject] = React.useState<Project | null>(null);
   const [photoUrls, setPhotoUrls] = React.useState<string[]>([]);
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const [, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
 
   // RAB Builder state
@@ -368,8 +369,8 @@ export default function MandorProjectDetailScreen() {
       style={styles.container}
     >
       <GradientHeader
-        title={project?.title ?? 'Detail Proyek'}
-        subtitle={project ? PROJECT_STATUS_LABEL[project.status] : 'Memuat data...'}
+        title={project?.title ?? ''}
+        subtitle={project ? PROJECT_STATUS_LABEL[project.status] : ''}
         leading={
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
@@ -379,6 +380,7 @@ export default function MandorProjectDetailScreen() {
 
       {project && (
         <ScrollView contentContainerStyle={styles.content}>
+          <FadeSlideIn beginY={14} style={{ gap: 16 }}>
           {/* Info Proyek */}
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Informasi Proyek</Text>
@@ -795,6 +797,7 @@ export default function MandorProjectDetailScreen() {
 
           {/* Riwayat Laporan Harian */}
           <ProjectLogTimeline projectId={project.id} />
+          </FadeSlideIn>
         </ScrollView>
       )}
 

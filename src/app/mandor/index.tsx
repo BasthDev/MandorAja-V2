@@ -25,7 +25,7 @@ export default function MandorHomeScreen() {
   const { signOut: authSignOut, profile, refreshProfile } = useAuth();
   const [projects, setProjects] = React.useState<Project[] | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
-  const [userName, setUserName] = React.useState('Mandor Lapangan');
+  const [userName, setUserName] = React.useState(profile?.fullName ?? '');
   const [showLogoutConfirm, setShowLogoutConfirm] = React.useState(false);
   const [filter, setFilter] = React.useState<'all' | 'pending_survey' | 'negotiating' | 'awaiting_dp' | 'in_progress' | 'completed'>('all');
 
@@ -147,16 +147,18 @@ export default function MandorHomeScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
           }
-          renderItem={({ item }) => (
-            <ProjectCard
-              project={item}
-              onPress={() =>
-                router.push({
-                  pathname: '/mandor/project/[id]',
-                  params: { id: item.id, data: JSON.stringify(item) },
-                })
-              }
-            />
+          renderItem={({ item, index }) => (
+            <FadeSlideIn beginY={14} delay={Math.min(index * 50, 300)}>
+              <ProjectCard
+                project={item}
+                onPress={() =>
+                  router.push({
+                    pathname: '/mandor/project/[id]',
+                    params: { id: item.id, data: JSON.stringify(item) },
+                  })
+                }
+              />
+            </FadeSlideIn>
           )}
         />
       )}

@@ -935,6 +935,10 @@ export interface ChatMessage {
   content: string;
   quotationId: string | null;
   createdAt: string;
+  /** true = penerima sudah melihat pesan ini */
+  seen: boolean;
+  /** Signed URL untuk messageType 'image' (content berisi storage path) */
+  imageUrl?: string | null;
 }
 
 export async function fetchChatMessages(projectId: string): Promise<ChatMessage[]> {
@@ -950,7 +954,7 @@ export async function fetchChatMessages(projectId: string): Promise<ChatMessage[
     ...new Set(rows.map((r) => r.sender_id as string)),
   ]);
 
-  return rows.map((r) => ({
+  const list: ChatMessage[] = rows.map((r) => ({
     id: r.id as string,
     projectId: r.project_id as string,
     senderId: r.sender_id as string,
@@ -959,7 +963,25 @@ export async function fetchChatMessages(projectId: string): Promise<ChatMessage[
     content: (r.content as string) ?? '',
     quotationId: (r.quotation_id as string) ?? null,
     createdAt: r.created_at as string,
+    seen: Boolean(r.seen),
   }));
+
+  // Resolve signed URL untuk pesan gambar secara paralel
+  await Promise.all(
+    list.map(async (m) => {
+      if (m.messageType !== 'image' || !m.content) return;
+      try {
+        const { data } = await supabase.storage
+          .from('chat-images')
+          .createSignedUrl(m.content, 3600);
+        m.imageUrl = data?.signedUrl ?? null;
+      } catch {
+        m.imageUrl = null;
+      }
+    }),
+  );
+
+  return list;
 }
 
 export async function sendChatMessage(projectId: string, content: string): Promise<void> {
@@ -980,6 +1002,47 @@ export async function sendChatMessage(projectId: string, content: string): Promi
     if (error) throw error;
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal mengirim pesan.'));
+  }
+}
+
+export async function sendChatImageMessage(
+  projectId: string,
+  imageUri: string,
+): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+
+    const bytes = await imageUriToBytes(imageUri);
+    const path = `${projectId}/${user.id}/${Date.now()}.jpg`;
+    const { error: upErr } = await supabase.storage
+      .from('chat-images')
+      .upload(path, bytes, { contentType: 'image/jpeg' });
+    if (upErr) throw upErr;
+
+    const { error } = await supabase.from('chat_messages').insert({
+      project_id: projectId,
+      sender_id: user.id,
+      message_type: 'image',
+      content: path,
+    });
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal mengirim gambar.'));
+  }
+}
+
+/** Ambil signed URL untuk satu path gambar chat */
+export async function getChatImageSignedUrl(path: string): Promise<string | null> {
+  try {
+    const { data } = await supabase.storage
+      .from('chat-images')
+      .createSignedUrl(path, 3600);
+    return data?.signedUrl ?? null;
+  } catch {
+    return null;
   }
 }
 

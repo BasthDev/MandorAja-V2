@@ -22,11 +22,8 @@ module.exports = function withProguardRules(config) {
   return withDangerousMod(config, [
     'android',
     async (mod) => {
-      const file = path.join(
-        mod.modResults.platformProjectRoot,
-        'app',
-        'proguard-rules.pro',
-      );
+      const projectRoot = mod.modRequest?.platformProjectRoot ?? mod.modResults?.platformProjectRoot;
+      const file = path.join(projectRoot, 'app', 'proguard-rules.pro');
       const contents = fs.readFileSync(file, 'utf8');
       if (!contents.includes(MARKER)) {
         fs.appendFileSync(file, RULES);

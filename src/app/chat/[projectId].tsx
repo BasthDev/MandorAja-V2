@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -10,23 +11,55 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import GradientHeader from '../../components/GradientHeader';
-import ChatBubble from '../../components/ChatBubble';
+import ChatBubble, { type ChatBubbleItem } from '../../components/ChatBubble';
+import CameraCapture from '../../components/CameraCapture';
+import OptionPickerDialog from '../../components/OptionPickerDialog';
 import { supabase } from '../../lib/supabase';
 import {
   fetchChatMessages,
   fetchProjectById,
+  getChatImageSignedUrl,
   markChatMessagesSeen,
+  sendChatImageMessage,
   sendChatMessage,
   type ChatMessage,
 } from '../../lib/api';
 import { Colors } from '../../lib/theme';
 import { PROJECT_STATUS_LABEL, type Project } from '../../lib/types';
 
-type LocalChatMessage = ChatMessage & { status?: 'sending' | 'failed' };
+type LocalChatMessage = ChatBubbleItem;
+
+interface OutboxEntry {
+  id: string;
+  messageType: 'text' | 'image';
+  content: string;
+  localUri?: string;
+  createdAt: string;
+}
+
+const SEND_TIMEOUT_MS = 15000;
+
+function outboxKey(projectId: string) {
+  return `chat-outbox:${projectId}`;
+}
+
+/** Cocokkan pesan temp lokal dengan pesan dari server (untuk replace optimistic) */
+function isServerMatch(temp: LocalChatMessage, srv: ChatMessage): boolean {
+  if (temp.senderId !== srv.senderId) return false;
+  if (temp.messageType !== srv.messageType) return false;
+  const dt = Math.abs(
+    new Date(srv.createdAt).getTime() - new Date(temp.createdAt).getTime(),
+  );
+  if (dt > 15000) return false;
+  if (temp.messageType === 'image') return true;
+  return temp.content === srv.content;
+}
 
 export default function ChatScreen() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
@@ -36,10 +69,69 @@ export default function ChatScreen() {
   const [messages, setMessages] = useState<LocalChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attachVisible, setAttachVisible] = useState(false);
+  const [cameraVisible, setCameraVisible] = useState(false);
+  const retriedRef = useRef<Set<string>>(new Set());
   const listRef = useRef<FlatList<LocalChatMessage>>(null);
 
+  // ---------- Outbox (persist pesan gagal/sedang kirim) ----------
+  const persistOutbox = useCallback(
+    async (list: LocalChatMessage[]) => {
+      if (!projectId) return;
+      const pending: OutboxEntry[] = list
+        .filter((m) => m.status === 'sending' || m.status === 'failed')
+        .map((m) => ({
+          id: m.id,
+          messageType: m.messageType === 'image' ? 'image' : 'text',
+          content: m.content,
+          localUri: m.localUri,
+          createdAt: m.createdAt,
+        }));
+      try {
+        if (pending.length === 0) {
+          await AsyncStorage.removeItem(outboxKey(projectId));
+        } else {
+          await AsyncStorage.setItem(outboxKey(projectId), JSON.stringify(pending));
+        }
+      } catch {
+        // abaikan — outbox best effort
+      }
+    },
+    [projectId],
+  );
+
+  const loadOutbox = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const raw = await AsyncStorage.getItem(outboxKey(projectId));
+      if (!raw) return;
+      const entries = JSON.parse(raw) as OutboxEntry[];
+      const restored: LocalChatMessage[] = entries.map((e) => ({
+        id: e.id,
+        projectId,
+        senderId: meId ?? '',
+        senderName: 'Anda',
+        messageType: e.messageType,
+        content: e.content,
+        quotationId: null,
+        createdAt: e.createdAt,
+        seen: false,
+        status: 'failed' as const,
+        localUri: e.localUri,
+      }));
+      if (restored.length > 0) {
+        setMessages((prev) => {
+          const existing = new Set(prev.map((m) => m.id));
+          return [...restored.filter((r) => !existing.has(r.id)), ...prev];
+        });
+      }
+    } catch {
+      // abaikan
+    }
+  }, [projectId, meId]);
+
+  // ---------- Load pesan & project ----------
   const load = useCallback(async () => {
     if (!projectId) return;
     try {
@@ -60,16 +152,11 @@ export default function ChatScreen() {
           seenIds.add(m.id);
           return true;
         });
-        // Reconcile 1-to-1: setiap pesan temp-* hanya cocok dengan satu pesan baru dari server
         const consumedServerIds = new Set<string>();
         const pendingOptimistic = prev.filter((m) => {
           if (!m.id.startsWith('temp-')) return false;
           const match = dedupedServer.find(
-            (srv) =>
-              !consumedServerIds.has(srv.id) &&
-              srv.senderId === uid &&
-              srv.content === m.content &&
-              Math.abs(new Date(srv.createdAt).getTime() - new Date(m.createdAt).getTime()) <= 10000,
+            (srv) => !consumedServerIds.has(srv.id) && isServerMatch(m, srv),
           );
           if (match) {
             consumedServerIds.add(match.id);
@@ -87,8 +174,102 @@ export default function ChatScreen() {
     }
   }, [projectId]);
 
-  // Initial load + Supabase Realtime subscription (postgres_changes INSERT).
-  // Butuh migrasi 014: chat_messages masuk publication supabase_realtime.
+  // ---------- Kirim pesan (dengan timeout + status per pesan) ----------
+  const deliver = useCallback(
+    async (msg: LocalChatMessage) => {
+      if (!projectId) return;
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, status: 'sending' as const } : m)),
+      );
+      try {
+        const timeout = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Kirim pesan timeout')), SEND_TIMEOUT_MS),
+        );
+        if (msg.messageType === 'image') {
+          if (!msg.localUri) throw new Error('File gambar tidak ditemukan.');
+          await Promise.race([sendChatImageMessage(projectId, msg.localUri), timeout]);
+        } else {
+          await Promise.race([sendChatMessage(projectId, msg.content), timeout]);
+        }
+        retriedRef.current.delete(msg.id);
+        await load();
+      } catch {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, status: 'failed' as const } : m)),
+        );
+      } finally {
+        setMessages((prev) => {
+          void persistOutbox(prev);
+          return prev;
+        });
+      }
+    },
+    [projectId, load, persistOutbox],
+  );
+
+  const handleSend = () => {
+    const text = input.trim();
+    if (!text || !projectId || !meId) return;
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: LocalChatMessage = {
+      id: tempId,
+      projectId,
+      senderId: meId,
+      senderName: 'Anda',
+      messageType: 'text',
+      content: text,
+      quotationId: null,
+      createdAt: new Date().toISOString(),
+      seen: false,
+      status: 'sending',
+    };
+    setInput('');
+    setMessages((prev) => [...prev, optimistic]);
+    void deliver(optimistic);
+  };
+
+  const handlePickImage = async (uri: string) => {
+    if (!projectId || !meId) return;
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: LocalChatMessage = {
+      id: tempId,
+      projectId,
+      senderId: meId,
+      senderName: 'Anda',
+      messageType: 'image',
+      content: '',
+      quotationId: null,
+      createdAt: new Date().toISOString(),
+      seen: false,
+      status: 'sending',
+      localUri: uri,
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    void deliver(optimistic);
+  };
+
+  const handleResend = (msg: LocalChatMessage) => {
+    retriedRef.current.delete(msg.id);
+    void deliver(msg);
+  };
+
+  // Auto-retry pesan gagal SEKALI per sesi saat load selesai & app kembali foreground
+  const retryFailed = useCallback(() => {
+    setMessages((prev) => {
+      const targets = prev.filter(
+        (m) =>
+          (m.status === 'failed' || m.status === 'sending') &&
+          m.id.startsWith('temp-') &&
+          !retriedRef.current.has(m.id),
+      );
+      targets.forEach((m) => {
+        retriedRef.current.add(m.id);
+        void deliver(m);
+      });
+      return prev;
+    });
+  }, [deliver]);
+
   useEffect(() => {
     const boot = setTimeout(() => void load(), 0);
     if (!projectId) {
@@ -110,27 +291,34 @@ export default function ChatScreen() {
             void load();
             return;
           }
+          const msgType = String(row.message_type ?? 'text');
+          let imageUrl: string | null = null;
+          if (msgType === 'image' && row.content) {
+            void getChatImageSignedUrl(String(row.content)).then((url) => {
+              if (url) {
+                setMessages((prev) =>
+                  prev.map((m) => (m.id === String(row.id) ? { ...m, imageUrl: url } : m)),
+                );
+              }
+            });
+          }
           const incoming: LocalChatMessage = {
             id: String(row.id),
             projectId: String(row.project_id ?? projectId),
             senderId: String(row.sender_id ?? ''),
             senderName: null,
-            messageType: String(row.message_type ?? 'text'),
+            messageType: msgType,
             content: String(row.content ?? ''),
             quotationId: row.quotation_id ? String(row.quotation_id) : null,
             createdAt: String(row.created_at ?? new Date().toISOString()),
+            seen: Boolean(row.seen),
+            imageUrl,
           };
           if (projectId) markChatMessagesSeen(projectId);
           setMessages((prev) => {
             if (prev.some((m) => m.id === incoming.id)) return prev;
             const matchIdx = prev.findIndex(
-              (m) =>
-                m.id.startsWith('temp-') &&
-                m.senderId === incoming.senderId &&
-                m.content === incoming.content &&
-                Math.abs(
-                  new Date(incoming.createdAt).getTime() - new Date(m.createdAt).getTime(),
-                ) <= 10000,
+              (m) => m.id.startsWith('temp-') && isServerMatch(m, incoming),
             );
             if (matchIdx >= 0) {
               const next = [...prev];
@@ -141,6 +329,24 @@ export default function ChatScreen() {
           });
         },
       )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `project_id=eq.${projectId}`,
+        },
+        (payload) => {
+          const row = payload.new as Record<string, unknown> | undefined;
+          if (!row?.id) return;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === String(row.id) ? { ...m, seen: Boolean(row.seen) } : m,
+            ),
+          );
+        },
+      )
       .subscribe();
     return () => {
       clearTimeout(boot);
@@ -148,55 +354,39 @@ export default function ChatScreen() {
     };
   }, [load, projectId]);
 
-  const handleSend = async () => {
-    const text = input.trim();
-    if (!text || !projectId || sending) return;
-    const tempId = `temp-${Date.now()}`;
-    const optimisticMsg: LocalChatMessage = {
-      id: tempId,
-      projectId,
-      senderId: meId ?? '',
-      senderName: 'Anda',
-      messageType: 'text',
-      content: text,
-      quotationId: null,
-      createdAt: new Date().toISOString(),
-      status: 'sending',
-    };
-    setSending(true);
-    setInput('');
-    setMessages((prev) => [...prev, optimisticMsg]);
-    try {
-      await sendChatMessage(projectId, text);
-      await load();
-    } catch (e) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === tempId ? { ...m, status: 'failed' } : m)),
-      );
-      setError(e instanceof Error ? e.message : 'Gagal mengirim pesan.');
-    } finally {
-      setSending(false);
-    }
-  };
+  // Restore outbox setelah meId diketahui + auto-retry saat foreground
+  useEffect(() => {
+    if (!meId) return;
+    const t = setTimeout(() => void loadOutbox(), 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meId]);
 
-  const handleResend = async (msg: LocalChatMessage) => {
-    if (!projectId) return;
-    setMessages((prev) =>
-      prev.map((m) => (m.id === msg.id ? { ...m, status: 'sending' } : m)),
-    );
-    try {
-      await sendChatMessage(projectId, msg.content);
-      await load();
-    } catch (e) {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, status: 'failed' } : m)),
-      );
-      setError(e instanceof Error ? e.message : 'Gagal mengirim ulang pesan.');
-    }
-  };
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') retryFailed();
+    });
+    return () => sub.remove();
+  }, [retryFailed]);
+
+  // Setelah loading selesai → coba kirim ulang pesan pending dari outbox
+  useEffect(() => {
+    if (!loading) retryFailed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
 
   const allowed =
     !!project && !!meId && (project.clientId === meId || project.mandorId === meId);
+
+  const pickFromGallery = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+    });
+    if (!res.canceled && res.assets[0]) {
+      void handlePickImage(res.assets[0].uri);
+    }
+  };
 
   // FlatList inverted: data terbaru di index 0 (tampil di bawah)
   const inverted = [...messages].reverse();
@@ -227,7 +417,7 @@ export default function ChatScreen() {
       ) : (
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={0}
         >
           <FlatList
@@ -247,31 +437,16 @@ export default function ChatScreen() {
               const mine = item.senderId === meId;
               const prevChronologicalSenderId = inverted[index + 1]?.senderId;
               const isFirstInGroup = prevChronologicalSenderId !== item.senderId;
-
               return (
                 <View>
-                  <ChatBubble
-                    item={item}
-                    mine={mine}
-                    isFirstInGroup={isFirstInGroup}
-                  />
+                  <ChatBubble item={item} mine={mine} isFirstInGroup={isFirstInGroup} />
                   {item.status === 'failed' && (
                     <Pressable
                       onPress={() => handleResend(item)}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        alignSelf: 'flex-end',
-                        gap: 4,
-                        marginTop: 2,
-                        marginBottom: 6,
-                        paddingHorizontal: 6,
-                      }}
+                      style={styles.resendRow}
                     >
-                      <Ionicons name="refresh-circle" size={16} color={Colors.primaryRed} />
-                      <Text style={{ fontSize: 11, fontWeight: '600', color: Colors.primaryRed }}>
-                        Gagal terkirim • Kirim ulang
-                      </Text>
+                      <Ionicons name="alert-circle" size={14} color={Colors.primaryRed} />
+                      <Text style={styles.resendText}>Gagal terkirim • Ketuk untuk kirim ulang</Text>
                     </Pressable>
                   )}
                 </View>
@@ -279,9 +454,13 @@ export default function ChatScreen() {
             }}
           />
 
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-          <View style={[styles.composer, { paddingBottom: insets.bottom + 8 }]}>
+          <View style={[styles.composer, { paddingBottom: insets.bottom + 16 }]}>
+            <Pressable
+              onPress={() => setAttachVisible(true)}
+              style={styles.attachBtn}
+            >
+              <Ionicons name="image-outline" size={22} color={Colors.darkNavy} />
+            </Pressable>
             <TextInput
               style={styles.input}
               value={input}
@@ -293,18 +472,34 @@ export default function ChatScreen() {
             />
             <Pressable
               onPress={handleSend}
-              disabled={!input.trim() || sending}
-              style={[styles.sendBtn, (!input.trim() || sending) && styles.sendBtnDisabled]}
+              disabled={!input.trim()}
+              style={[styles.sendBtn, !input.trim() && styles.sendBtnDisabled]}
             >
-              {sending ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Ionicons name="send" size={18} color="#fff" />
-              )}
+              <Ionicons name="send" size={18} color="#fff" />
             </Pressable>
           </View>
         </KeyboardAvoidingView>
       )}
+
+      <OptionPickerDialog
+        visible={attachVisible}
+        title="Kirim Gambar"
+        message="Pilih sumber gambar:"
+        onClose={() => setAttachVisible(false)}
+        options={[
+          { label: 'Kamera', icon: 'camera', onPress: () => setCameraVisible(true) },
+          { label: 'Galeri', icon: 'images', onPress: () => void pickFromGallery() },
+        ]}
+      />
+
+      <CameraCapture
+        visible={cameraVisible}
+        remaining={1}
+        onClose={() => setCameraVisible(false)}
+        onDone={(taken) => {
+          if (taken[0]?.uri) void handlePickImage(taken[0].uri);
+        }}
+      />
     </View>
   );
 }
@@ -317,12 +512,19 @@ const styles = StyleSheet.create({
   emptyText: { color: Colors.textSecondary, fontSize: 13, textAlign: 'center' },
   listContent: { paddingHorizontal: 14, paddingVertical: 12 },
   emptyWrap: { paddingVertical: 40, alignItems: 'center' },
-  errorText: {
+  resendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 4,
+    marginTop: 2,
+    marginBottom: 6,
+    paddingHorizontal: 6,
+  },
+  resendText: {
+    fontSize: 11,
+    fontWeight: '600',
     color: Colors.primaryRed,
-    fontSize: 12,
-    textAlign: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 4,
   },
   composer: {
     flexDirection: 'row',
@@ -333,6 +535,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     borderTopWidth: 1,
     borderTopColor: Colors.borderCard,
+  },
+  attachBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     flex: 1,

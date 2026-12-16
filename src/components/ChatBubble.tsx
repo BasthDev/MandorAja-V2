@@ -1,8 +1,22 @@
 import React, { memo } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import { Colors } from '../lib/theme';
 import type { ChatMessage } from '../lib/api';
+
+export interface ChatBubbleItem extends ChatMessage {
+  status?: 'sending' | 'failed';
+  /** URI lokal untuk gambar yang masih pending/gagal (sebelum ter-upload) */
+  localUri?: string;
+}
 
 function formatTime(iso: string): string {
     const d = new Date(iso);
@@ -10,13 +24,24 @@ function formatTime(iso: string): string {
 }
 
 export interface ChatBubbleProps {
-    item: ChatMessage;
+    item: ChatBubbleItem;
     mine: boolean;
     isFirstInGroup: boolean;
 }
 
 const ChatBubble = memo(function ChatBubble({ item, mine, isFirstInGroup }: ChatBubbleProps) {
     const bubbleBg = mine ? Colors.primaryRed : '#FFFFFF';
+    const isImage = item.messageType === 'image';
+    const imageUri = item.imageUrl ?? item.localUri ?? null;
+    const sending = item.status === 'sending';
+    const seenTick = mine && !sending ? (
+        <Ionicons
+            name={item.seen ? 'checkmark-done' : 'checkmark'}
+            size={13}
+            color={item.seen ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.55)'}
+            style={{ marginLeft: 3 }}
+        />
+    ) : null;
 
     return (
         <View
@@ -31,7 +56,9 @@ const ChatBubble = memo(function ChatBubble({ item, mine, isFirstInGroup }: Chat
                     styles.bubble,
                     { backgroundColor: bubbleBg },
                     mine ? styles.bubbleMine : styles.bubbleOther,
+                    isImage && styles.bubbleImage,
                     isFirstInGroup && (mine ? styles.tailCornerMine : styles.tailCornerOther),
+                    sending && styles.bubbleSending,
                 ]}
             >
                 {isFirstInGroup && (
@@ -52,20 +79,54 @@ const ChatBubble = memo(function ChatBubble({ item, mine, isFirstInGroup }: Chat
                     </View>
                 )}
 
-                {!mine && item.senderName ? (
+                {!mine && item.senderName && !isImage ? (
                     <Text style={styles.senderName} numberOfLines={1}>
                         {item.senderName}
                     </Text>
                 ) : null}
 
-                <Text style={[styles.msgText, mine && styles.msgTextMine]}>
-                    {item.content}
-                    <Text style={styles.timeSpacer}>{'          '}</Text>
-                </Text>
-
-                <Text style={[styles.msgTime, mine && styles.msgTimeMine]}>
-                    {formatTime(item.createdAt)}
-                </Text>
+                {isImage ? (
+                    <View>
+                        {imageUri ? (
+                            <Image source={{ uri: imageUri }} style={styles.chatImage} resizeMode="cover" />
+                        ) : (
+                            <View style={[styles.chatImage, styles.chatImagePlaceholder]}>
+                                <ActivityIndicator size="small" color={Colors.primaryRed} />
+                            </View>
+                        )}
+                        {sending ? (
+                            <View style={styles.sendingOverlay}>
+                                <ActivityIndicator size="small" color="#fff" />
+                            </View>
+                        ) : null}
+                        <View style={styles.imageTimeRow}>
+                            <Text style={[styles.msgTime, mine && styles.msgTimeMine, styles.imageTime]}>
+                                {formatTime(item.createdAt)}
+                            </Text>
+                            {seenTick}
+                        </View>
+                    </View>
+                ) : (
+                    <>
+                        <Text style={[styles.msgText, mine && styles.msgTextMine]}>
+                            {item.content}
+                        </Text>
+                        <View style={styles.timeRow}>
+                            <Text style={[styles.msgTime, mine && styles.msgTimeMine]}>
+                                {formatTime(item.createdAt)}
+                            </Text>
+                            {sending ? (
+                                <ActivityIndicator
+                                    size={10}
+                                    color={mine ? 'rgba(255,255,255,0.85)' : Colors.primaryRed}
+                                    style={{ marginLeft: 4 }}
+                                />
+                            ) : (
+                                seenTick
+                            )}
+                        </View>
+                    </>
+                )}
             </View>
         </View>
     );
@@ -103,6 +164,12 @@ const styles = StyleSheet.create({
             },
         }),
     },
+    bubbleImage: {
+        padding: 4,
+    },
+    bubbleSending: {
+        opacity: 0.75,
+    },
     bubbleMine: {
         marginRight: 8,
     },
@@ -139,18 +206,50 @@ const styles = StyleSheet.create({
     msgTextMine: {
         color: '#FFFFFF',
     },
-    timeSpacer: {
-        fontSize: 10,
-        color: 'transparent',
+    timeRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-end',
+        marginTop: 3,
     },
     msgTime: {
-        position: 'absolute',
-        right: 9,
-        bottom: 4,
         fontSize: 10,
         color: Colors.textMuted,
     },
     msgTimeMine: {
         color: 'rgba(255,255,255,0.78)',
+    },
+    chatImage: {
+        width: 200,
+        height: 150,
+        borderRadius: 8,
+    },
+    chatImagePlaceholder: {
+        backgroundColor: 'rgba(0,0,0,0.06)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    sendingOverlay: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.25)',
+        borderRadius: 8,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    imageTimeRow: {
+        alignItems: 'flex-end',
+        marginTop: 2,
+    },
+    imageTime: {
+        backgroundColor: 'rgba(0,0,0,0.35)',
+        color: '#fff',
+        paddingHorizontal: 5,
+        paddingVertical: 1,
+        borderRadius: 6,
+        overflow: 'hidden',
     },
 });

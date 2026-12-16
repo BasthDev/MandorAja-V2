@@ -179,6 +179,22 @@ export default function ProjectDetailScreen() {
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </Pressable>
         }
+        trailing={
+          <Pressable
+            onPress={() => p.mandorId && router.push(`/chat/${p.id}`)}
+            disabled={!p.mandorId}
+            style={[styles.headerChatBtn, !p.mandorId && { opacity: 0.5 }]}
+          >
+            <Ionicons name="chatbubbles-outline" size={22} color="#fff" />
+            {p.mandorId && unreadChat > 0 && (
+              <View style={styles.headerBadge}>
+                <Text style={styles.headerBadgeText}>
+                  {unreadChat > 99 ? '99+' : unreadChat}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+        }
       />
 
       <ScrollView contentContainerStyle={styles.scroll}>
@@ -223,6 +239,40 @@ export default function ProjectDetailScreen() {
             </>
           )}
         </View>
+
+        <Pressable
+          onPress={() => p.mandorId && router.push(`/chat/${p.id}`)}
+          disabled={!p.mandorId}
+          style={[
+            styles.card,
+            styles.chatLink,
+            { marginTop: 14, opacity: p.mandorId ? 1 : 0.6 },
+          ]}
+        >
+          <View style={styles.chatLinkIcon}>
+            <Ionicons
+              name={p.mandorId ? 'chatbubbles-outline' : 'lock-closed-outline'}
+              size={20}
+              color={Colors.primaryRed}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>Diskusi Proyek</Text>
+            <Text style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 2 }}>
+              {p.mandorId
+                ? 'Chat langsung dengan mandor terkait proyek ini'
+                : 'Menunggu mandor ditugaskan'}
+            </Text>
+          </View>
+          {p.mandorId && unreadChat > 0 && (
+            <View style={styles.unreadBadge}>
+              <Text style={styles.unreadBadgeText}>
+                {unreadChat > 99 ? '99+' : unreadChat}
+              </Text>
+            </View>
+          )}
+          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
+        </Pressable>
 
         {quotation && (
           <View style={[styles.card, { marginTop: 12 }]}>
@@ -306,40 +356,6 @@ export default function ProjectDetailScreen() {
             )}
           </View>
         )}
-
-        <Pressable
-          onPress={() => router.push(`/chat/${p.id}`)}
-          style={[styles.card, styles.chatLink, { marginHorizontal: 20, marginTop: 14 }]}
-        >
-          <View style={styles.chatLinkIcon}>
-            <Ionicons name="chatbubbles-outline" size={20} color={Colors.primaryRed} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>Diskusi Proyek</Text>
-            <Text style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 2 }}>
-              Chat langsung dengan mandor terkait proyek ini
-            </Text>
-          </View>
-          {unreadChat > 0 && (
-            <View
-              style={{
-                backgroundColor: Colors.primaryRed,
-                borderRadius: 12,
-                minWidth: 22,
-                height: 22,
-                paddingHorizontal: 6,
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginRight: 6,
-              }}
-            >
-              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
-                {unreadChat > 99 ? '99+' : unreadChat}
-              </Text>
-            </View>
-          )}
-          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
-        </Pressable>
 
         <View style={{ marginHorizontal: 20, marginTop: 14 }}>
           <ProjectLogTimeline projectId={p.id} />
@@ -430,6 +446,48 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  unreadBadge: {
+    backgroundColor: Colors.primaryRed,
+    borderRadius: 12,
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 6,
+  },
+  unreadBadgeText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  headerChatBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    backgroundColor: '#fff',
+    borderRadius: 9,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: Colors.primaryRed,
+  },
+  headerBadgeText: {
+    color: Colors.primaryRed,
+    fontSize: 10,
+    fontWeight: '700',
   },
   desc: {
     fontSize: 14,

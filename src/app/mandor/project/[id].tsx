@@ -114,9 +114,11 @@ export default function MandorProjectDetailScreen() {
     try {
       const p = await fetchProjectById(id);
       setProject(p);
+      // Signing URL foto tidak blocking — jalankan di background
       if (p?.photoPaths?.length) {
-        const urls = await getSignedPhotoUrls(p.photoPaths);
-        setPhotoUrls(urls);
+        getSignedPhotoUrls(p.photoPaths)
+          .then(setPhotoUrls)
+          .catch(() => {});
       }
       const unitList = await fetchUnits();
       setUnits(unitList);
@@ -137,9 +139,13 @@ export default function MandorProjectDetailScreen() {
         const p = await fetchProjectById(id);
         if (!active) return;
         setProject(p);
+        // Signing URL foto tidak blocking render — background saja
         if (p?.photoPaths?.length) {
-          const urls = await getSignedPhotoUrls(p.photoPaths);
-          if (active) setPhotoUrls(urls);
+          getSignedPhotoUrls(p.photoPaths)
+            .then((urls) => {
+              if (active) setPhotoUrls(urls);
+            })
+            .catch(() => {});
         }
         const [unitList, existingQ, expList, payList] = await Promise.all([
           fetchUnits(),
@@ -389,6 +395,28 @@ export default function MandorProjectDetailScreen() {
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </Pressable>
         }
+        trailing={
+          <Pressable
+            onPress={() => {
+              if (project?.status === 'pending_survey') return;
+              if (project) router.push(`/chat/${project.id}`);
+            }}
+            disabled={!project || project.status === 'pending_survey'}
+            style={[
+              styles.headerChatBtn,
+              (!project || project.status === 'pending_survey') && { opacity: 0.5 },
+            ]}
+          >
+            <Ionicons name="chatbubbles-outline" size={22} color="#fff" />
+            {project && project.status !== 'pending_survey' && unreadChat > 0 && (
+              <View style={styles.headerBadge}>
+                <Text style={styles.headerBadgeText}>
+                  {unreadChat > 99 ? '99+' : unreadChat}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+        }
       />
 
       {project ? (
@@ -468,6 +496,54 @@ export default function MandorProjectDetailScreen() {
               </Pressable>
             )}
           </View>
+
+          {/* Diskusi dengan Client — dikunci sampai proyek diklaim */}
+          <Pressable
+            onPress={() => {
+              if (project.status === 'pending_survey') return;
+              router.push(`/chat/${project.id}`);
+            }}
+            style={[styles.card, styles.chatLink, project.status === 'pending_survey' && { opacity: 0.55 }]}
+          >
+            <View style={styles.chatLinkIcon}>
+              <Ionicons
+                name={project.status === 'pending_survey' ? 'lock-closed-outline' : 'chatbubbles-outline'}
+                size={20}
+                color={project.status === 'pending_survey' ? Colors.textSecondary : Colors.primaryRed}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionTitle}>Diskusi Proyek</Text>
+              <Text style={styles.desc}>
+                {project.status === 'pending_survey'
+                  ? 'Klaim proyek terlebih dahulu untuk mulai diskusi'
+                  : 'Chat langsung dengan client terkait proyek ini'}
+              </Text>
+            </View>
+            {unreadChat > 0 && (
+              <View
+                style={{
+                  backgroundColor: Colors.primaryRed,
+                  borderRadius: 12,
+                  minWidth: 22,
+                  height: 22,
+                  paddingHorizontal: 6,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginRight: 6,
+                }}
+              >
+                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
+                  {unreadChat > 99 ? '99+' : unreadChat}
+                </Text>
+              </View>
+            )}
+            {project.status === 'pending_survey' ? (
+              <Ionicons name="lock-closed" size={16} color={Colors.textSecondary} />
+            ) : (
+              <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
+            )}
+          </Pressable>
 
           {/* Aksi: Klaim Survei */}
           {project.status === 'pending_survey' && (
@@ -793,39 +869,6 @@ export default function MandorProjectDetailScreen() {
             </View>
           )}
 
-          {/* Diskusi dengan Client */}
-          <Pressable
-            onPress={() => router.push(`/chat/${project.id}`)}
-            style={[styles.card, styles.chatLink]}
-          >
-            <View style={styles.chatLinkIcon}>
-              <Ionicons name="chatbubbles-outline" size={20} color={Colors.primaryRed} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.sectionTitle}>Diskusi Proyek</Text>
-              <Text style={styles.desc}>Chat langsung dengan client terkait proyek ini</Text>
-            </View>
-            {unreadChat > 0 && (
-              <View
-                style={{
-                  backgroundColor: Colors.primaryRed,
-                  borderRadius: 12,
-                  minWidth: 22,
-                  height: 22,
-                  paddingHorizontal: 6,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginRight: 6,
-                }}
-              >
-                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
-                  {unreadChat > 99 ? '99+' : unreadChat}
-                </Text>
-              </View>
-            )}
-            <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
-          </Pressable>
-
           {/* Riwayat Laporan Harian */}
           <ProjectLogTimeline projectId={project.id} />
           </FadeSlideIn>
@@ -1115,6 +1158,33 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerChatBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    backgroundColor: '#fff',
+    borderRadius: 9,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: Colors.primaryRed,
+  },
+  headerBadgeText: {
+    color: Colors.primaryRed,
+    fontSize: 10,
+    fontWeight: '700',
   },
   expenseHeader: {
     flexDirection: 'row',

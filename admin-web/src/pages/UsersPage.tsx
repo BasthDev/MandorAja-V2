@@ -3,11 +3,11 @@ import type { ProfileRow } from '../lib/types';
 
 export default function UsersPage({ users }: { users: ProfileRow[] }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+    <div className="bg-white rounded-2xl border border-slate-200/70 shadow-xs overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+            <tr className="bg-slate-50 border-b border-slate-200/70 text-xs font-semibold text-slate-500 uppercase">
               <th className="py-3 px-4">Nama</th>
               <th className="py-3 px-4">Telepon</th>
               <th className="py-3 px-4">Role</th>

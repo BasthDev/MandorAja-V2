@@ -21,8 +21,8 @@ export default function ProjectsPage({
   onSelectProject: (p: ProjectRow) => void;
 }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-      <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+    <div className="bg-white rounded-2xl border border-slate-200/70 shadow-xs overflow-hidden">
+      <div className="p-4 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {(['all', 'pending_survey', 'negotiating', 'awaiting_dp', 'in_progress', 'completed'] as const).map((st) => (
             <button
@@ -43,7 +43,7 @@ export default function ProjectsPage({
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase">
+            <tr className="bg-slate-50 border-b border-slate-200/70 text-xs font-semibold text-slate-500 uppercase">
               <th className="py-3 px-4">Proyek</th>
               <th className="py-3 px-4">Kategori</th>
               <th className="py-3 px-4">Status</th>

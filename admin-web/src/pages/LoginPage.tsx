@@ -19,13 +19,13 @@ export default function LoginPage({
   loading: boolean;
 }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
-        <div className="flex items-center gap-3 mb-6">
+    <div className="min-h-screen flex items-center justify-center bg-[#F5F6F8] p-4">
+      <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200/70 shadow-xl shadow-slate-200/60 p-6 sm:p-8">
+        <div className="flex items-center gap-3 mb-8">
           <img
             src="/logo.jpg"
             alt="MandorAja"
-            className="w-10 h-10 rounded-xl object-cover"
+            className="w-11 h-11 rounded-2xl object-cover shadow-md"
           />
           <div>
             <h1 className="text-xl font-bold text-slate-900">MandorAja Admin</h1>

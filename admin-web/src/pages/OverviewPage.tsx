@@ -19,7 +19,7 @@ export default function OverviewPage({ projects }: { projects: ProjectRow[] }) {
         <KpiCard title="Proyek Selesai" value={stats.completed} icon={<CheckCircle2 className="w-5 h-5 text-slate-600" />} bg="bg-slate-100" />
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+      <div className="bg-white rounded-2xl border border-slate-200/70 p-5 shadow-xs">
         <h2 className="text-base font-semibold text-slate-900 mb-4">Proyek Terbaru</h2>
         <div className="divide-y divide-slate-100">
           {projects.slice(0, 5).map((p) => (

@@ -31,7 +31,7 @@ export default function PaymentsPage({
   return (
     <div className="space-y-6">
       {/* Review RAB & Setup Jasa */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200/70 p-5 shadow-xs space-y-4">
         <div className="flex items-center gap-2 text-slate-900 font-semibold">
           <AlertCircle className="w-5 h-5 text-blue-600" />
           <h2>Review RAB Mandor & Setup Harga Jasa</h2>
@@ -121,7 +121,7 @@ export default function PaymentsPage({
       </div>
 
       {/* Verifikasi DP */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200/70 p-5 shadow-xs space-y-4">
         <div className="flex items-center gap-2 text-slate-900 font-semibold">
           <AlertCircle className="w-5 h-5 text-purple-600" />
           <h2>Antrean Verifikasi DP</h2>

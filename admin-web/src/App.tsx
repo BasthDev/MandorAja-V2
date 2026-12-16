@@ -225,7 +225,7 @@ export default function App() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#F5F6F8] text-slate-500 text-sm">
         Memeriksa sesi admin...
       </div>
     );

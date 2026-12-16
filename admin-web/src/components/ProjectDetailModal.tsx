@@ -151,10 +151,10 @@ export default function ProjectDetailModal({
             </p>
           ) : (
             <>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <div className="overflow-x-auto border border-slate-200/70 rounded-xl">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                    <tr className="bg-slate-50 border-b border-slate-200/70 text-slate-500 uppercase">
                       <th className="py-2.5 px-3">Uraian & Spec</th>
                       <th className="py-2.5 px-3">Vol</th>
                       <th className="py-2.5 px-3">Harga Satuan</th>
@@ -192,7 +192,7 @@ export default function ProjectDetailModal({
                   <span>Biaya Jasa ({q.fee_type === 'percentage' ? `${q.fee_value}%` : 'Flat'})</span>
                   <span>Rp {Number(q.service_fee || 0).toLocaleString('id-ID')}</span>
                 </div>
-                <div className="flex justify-between font-bold text-slate-900 pt-2 border-t border-slate-200 text-base">
+                <div className="flex justify-between font-bold text-slate-900 pt-2 border-t border-slate-200/70 text-base">
                   <span>Total Penawaran ke Client</span>
                   <span className="text-rose-600">
                     Rp {Number(q.total_amount || 0).toLocaleString('id-ID')}
@@ -213,7 +213,7 @@ export default function ProjectDetailModal({
               {projPayments.map((pay) => {
                 const meta = PAYMENT_STATUS_META[pay.status] ?? { label: pay.status, cls: 'bg-slate-100 text-slate-600 border-slate-200' };
                 return (
-                  <div key={pay.id} className="flex items-center gap-4 border border-slate-200 rounded-xl p-3">
+                  <div key={pay.id} className="flex items-center gap-4 border border-slate-200/70 rounded-xl p-3">
                     {pay.proof_image_path ? (
                       <PaymentProofThumb path={pay.proof_image_path} />
                     ) : (
@@ -246,7 +246,7 @@ export default function ProjectDetailModal({
           {projLogs.length === 0 ? (
             <p className="text-sm text-slate-500 py-1">Belum ada laporan progres.</p>
           ) : (
-            <div className="border-l-2 border-slate-200 ml-2 space-y-4">
+            <div className="border-l-2 border-slate-200/70 ml-2 space-y-4">
               {projLogs.map((log, idx) => (
                 <div key={log.id} className="relative pl-5">
                   <span

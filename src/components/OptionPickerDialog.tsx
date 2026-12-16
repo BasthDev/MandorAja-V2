@@ -17,6 +17,10 @@ interface Props {
   message?: string;
   options: PickerOption[];
   cancelText?: string;
+  cancelDisabled?: boolean;
+  secondaryText?: string;
+  secondaryDisabled?: boolean;
+  onSecondaryPress?: () => void;
   onClose: () => void;
 }
 
@@ -26,6 +30,10 @@ export default function OptionPickerDialog({
   message,
   options,
   cancelText = 'Batal',
+  cancelDisabled = false,
+  secondaryText,
+  secondaryDisabled = false,
+  onSecondaryPress,
   onClose,
 }: Props) {
   // Susun opsi per baris, maksimal 2 kartu per baris
@@ -80,10 +88,22 @@ export default function OptionPickerDialog({
               ))}
             </View>
             <View style={styles.actions}>
-              <Pressable onPress={onClose} style={styles.cancelBtn}>
-                <Text style={styles.cancelText}>{cancelText}</Text>
-              </Pressable>
-              <View style={styles.spacerBtn} />
+              {!cancelDisabled ? (
+                <Pressable onPress={onClose} style={styles.actionBtn}>
+                  <Text style={styles.cancelText}>{cancelText}</Text>
+                </Pressable>
+              ) : null}
+              {onSecondaryPress && !secondaryDisabled ? (
+                <Pressable
+                  onPress={() => {
+                    onClose();
+                    setTimeout(() => onSecondaryPress(), 300);
+                  }}
+                  style={[styles.actionBtn, styles.secondaryBtn]}
+                >
+                  <Text style={styles.secondaryText}>{secondaryText}</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         </FadeSlideIn>
@@ -159,7 +179,7 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 14,
   },
-  cancelBtn: {
+  actionBtn: {
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
@@ -167,15 +187,18 @@ const styles = StyleSheet.create({
     borderColor: Colors.borderLight,
     alignItems: 'center',
   },
+  secondaryBtn: {
+    backgroundColor: Colors.primaryRed,
+    borderColor: Colors.primaryRed,
+  },
   cancelText: {
     fontSize: 14,
     fontWeight: '600',
     color: Colors.darkNavy,
   },
-  spacerBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#F3F4F6',
+  secondaryText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#fff',
   },
 });

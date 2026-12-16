@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   Linking,
@@ -65,7 +66,9 @@ export default function MandorProjectDetailScreen() {
   const [project, setProject] = React.useState<Project | null>(null);
   const [photoUrls, setPhotoUrls] = React.useState<string[]>([]);
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
-  const [, setLoading] = React.useState(true);
+  const [loading, setLoading] = React.useState(true);
+  const [loadFailed, setLoadFailed] = React.useState(false);
+  const [reloadKey, setReloadKey] = React.useState(0);
   const [submitting, setSubmitting] = React.useState(false);
   const [unreadChat, setUnreadChat] = React.useState(0);
 
@@ -160,6 +163,7 @@ export default function MandorProjectDetailScreen() {
         }
       } catch (e) {
         if (active) {
+          setLoadFailed(true);
           Alert.alert('Error', e instanceof Error ? e.message : 'Gagal memuat proyek');
         }
       } finally {
@@ -169,7 +173,7 @@ export default function MandorProjectDetailScreen() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, reloadKey]);
 
   const handleClaimSurvey = async () => {
     if (!project) return;
@@ -387,7 +391,7 @@ export default function MandorProjectDetailScreen() {
         }
       />
 
-      {project && (
+      {project ? (
         <ScrollView contentContainerStyle={styles.content}>
           <FadeSlideIn beginY={14} style={{ gap: 16 }}>
           {/* Info Proyek */}
@@ -826,6 +830,28 @@ export default function MandorProjectDetailScreen() {
           <ProjectLogTimeline projectId={project.id} />
           </FadeSlideIn>
         </ScrollView>
+      ) : loading ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator size="large" color={Colors.primaryRed} />
+          <Text style={styles.loadingText}>Memuat detail proyek...</Text>
+        </View>
+      ) : (
+        <View style={styles.loadingWrap}>
+          <Ionicons name="cloud-offline-outline" size={40} color={Colors.textSecondary} />
+          <Text style={styles.loadingText}>
+            {loadFailed ? 'Gagal memuat detail proyek.' : 'Proyek tidak ditemukan.'}
+          </Text>
+          <Pressable
+            onPress={() => {
+              setLoading(true);
+              setLoadFailed(false);
+              setReloadKey((k) => k + 1);
+            }}
+            style={styles.retryBtn}
+          >
+            <Text style={styles.retryText}>Coba Lagi</Text>
+          </Pressable>
+        </View>
       )}
 
       {project && (
@@ -1136,4 +1162,28 @@ const styles = StyleSheet.create({
   cashLabel: { fontSize: 10, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase' },
   cashValue: { fontSize: 13, fontWeight: '800', color: Colors.darkNavy, marginTop: 3 },
   cashPagu: { fontSize: 11, color: Colors.textMuted, marginBottom: 4 },
+  loadingWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+    gap: 12,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: 4,
+    backgroundColor: Colors.primaryRed,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+  },
+  retryText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
 });

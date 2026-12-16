@@ -1,4 +1,6 @@
 import { File } from 'expo-file-system';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { Image } from 'react-native';
 import { supabase } from './supabase';
 import { cachedFetch } from './cache';
 import { sanitizeText } from './security';
@@ -7,6 +9,56 @@ import { projectFromJson, type Project, type UserRole } from './types';
 
 export interface PickedPhoto {
   uri: string;
+}
+
+const MAX_IMAGE_DIM = 1920;
+
+// Kompres gambar (resize maks 1920px + JPEG 0.72) lalu baca bytes.
+// Ukuran file jadi jauh lebih kecil → upload jauh lebih cepat.
+// Semua format (HEIC/PNG/dll) dinormalisasi ke JPEG.
+async function imageUriToBytes(uri: string): Promise<ArrayBuffer> {
+  let targetUri = uri;
+  try {
+    const { width, height } = await new Promise<{ width: number; height: number }>(
+      (resolve, reject) =>
+        Image.getSize(uri, (w, h) => resolve({ width: w, height: h }), reject),
+    );
+    const maxDim = Math.max(width, height);
+    const actions =
+      maxDim > MAX_IMAGE_DIM
+        ? [{ resize: { width: Math.round((width * MAX_IMAGE_DIM) / maxDim) } }]
+        : [];
+    const rendered = await ImageManipulator.manipulateAsync(targetUri, actions, {
+      compress: 0.72,
+      format: ImageManipulator.SaveFormat.JPEG,
+    });
+    targetUri = rendered.uri;
+  } catch {
+    // manipulasi gagal — fallback upload file asli
+  }
+  const file = new File(targetUri);
+  const base64 = await file.base64();
+  return base64ToArrayBuffer(base64);
+}
+
+// Upload banyak gambar secara PARALEL (bukan antri 1 per 1)
+async function uploadImagesToStorage(
+  bucket: string,
+  dirPath: string,
+  uris: string[],
+  namePrefix = '',
+): Promise<string[]> {
+  return Promise.all(
+    uris.map(async (uri, i) => {
+      const bytes = await imageUriToBytes(uri);
+      const path = `${dirPath}/${namePrefix}${Date.now()}_${i}.jpg`;
+      const { error } = await supabase.storage
+        .from(bucket)
+        .upload(path, bytes, { contentType: 'image/jpeg' });
+      if (error) throw error;
+      return path;
+    }),
+  );
 }
 
 export async function getCurrentUserRole(): Promise<UserRole | null> {
@@ -104,7 +156,13 @@ export async function resendEmailOtp(email: string) {
 }
 
 export async function signOut() {
-  await supabase.auth.signOut();
+  try {
+    // scope global: cabut refresh token di server — butuh network
+    await supabase.auth.signOut();
+  } catch {
+    // network gagal — tetap hapus sesi lokal supaya user benar-benar logout
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+  }
 }
 
 export async function fetchProjects(): Promise<Project[]> {
@@ -174,19 +232,12 @@ export async function createProjectRequest(params: {
     const photos = params.photos ?? [];
 
     if (photos.length > 0) {
-      const uploadedPaths: string[] = [];
       try {
-        for (let i = 0; i < photos.length; i++) {
-          const file = new File(photos[i].uri);
-          const base64 = await file.base64();
-          const bytes = base64ToArrayBuffer(base64);
-          const path = `${projectId}/${user.id}/${Date.now()}_${i}.jpg`;
-          const { error: upErr } = await supabase.storage
-            .from('project-photos')
-            .upload(path, bytes, { contentType: 'image/jpeg' });
-          if (upErr) throw upErr;
-          uploadedPaths.push(path);
-        }
+        const uploadedPaths = await uploadImagesToStorage(
+          'project-photos',
+          `${projectId}/${user.id}`,
+          photos.map((p) => p.uri),
+        );
         const { error: updErr } = await supabase
           .from('projects')
           .update({ photo_paths: uploadedPaths })
@@ -356,9 +407,7 @@ export async function uploadAvatar(localUri: string): Promise<void> {
     const user = userData.user;
     if (!user) throw new Error('Sesi tidak ditemukan.');
 
-    const file = new File(localUri);
-    const base64 = await file.base64();
-    const bytes = base64ToArrayBuffer(base64);
+    const bytes = await imageUriToBytes(localUri);
     const path = avatarPath(user.id);
 
     const { error: upErr } = await supabase.storage
@@ -596,18 +645,12 @@ export async function submitDailyLog(params: {
     } = await supabase.auth.getUser();
     if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
 
-    const uploadedPaths: string[] = [];
-    for (let i = 0; i < params.photoUris.length; i++) {
-      const file = new File(params.photoUris[i]);
-      const base64 = await file.base64();
-      const bytes = base64ToArrayBuffer(base64);
-      const path = `${params.projectId}/${user.id}/log_${Date.now()}_${i}.jpg`;
-      const { error: upErr } = await supabase.storage
-        .from('project-photos')
-        .upload(path, bytes, { contentType: 'image/jpeg' });
-      if (upErr) throw upErr;
-      uploadedPaths.push(path);
-    }
+    const uploadedPaths = await uploadImagesToStorage(
+      'project-photos',
+      `${params.projectId}/${user.id}`,
+      params.photoUris,
+      'log_',
+    );
 
     const clientReportId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
       const r = (Math.random() * 16) | 0;
@@ -778,9 +821,7 @@ async function uploadProofToPayment(params: {
   imageUri: string;
   attempts: number;
 }): Promise<void> {
-  const file = new File(params.imageUri);
-  const base64 = await file.base64();
-  const bytes = base64ToArrayBuffer(base64);
+  const bytes = await imageUriToBytes(params.imageUri);
   const path = `${params.projectId}/${params.paymentId}/bukti_${Date.now()}.jpg`;
   const { error: upErr } = await supabase.storage
     .from('payment-proofs')
@@ -1031,9 +1072,7 @@ export async function submitProjectExpense(params: {
 
     let receiptPath: string | null = null;
     if (params.receiptUri) {
-      const file = new File(params.receiptUri);
-      const base64 = await file.base64();
-      const bytes = base64ToArrayBuffer(base64);
+      const bytes = await imageUriToBytes(params.receiptUri);
       receiptPath = `${params.projectId}/${user.id}/struk_${Date.now()}.jpg`;
       const { error: upErr } = await supabase.storage
         .from('expense-receipts')

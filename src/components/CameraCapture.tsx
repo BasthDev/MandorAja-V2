@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../lib/theme';
 import type { PickedPhoto } from '../lib/api';
@@ -30,9 +31,24 @@ export default function CameraCapture({ visible, remaining, onDone, onClose }: P
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
   const [isTaking, setIsTaking] = useState(false);
   const [isReady, setIsReady] = useState(false);
+  const [flashMode, setFlashMode] = useState<'off' | 'on' | 'auto'>('off');
+
+  const FLASH_ORDER = ['off', 'on', 'auto'] as const;
+  const cycleFlash = () =>
+    setFlashMode((m) => FLASH_ORDER[(FLASH_ORDER.indexOf(m) + 1) % FLASH_ORDER.length]);
 
   // PITCH = lebar thumb (64) + gap (8); konten di-center via justifyContent
   // saat muat, dan di-scroll agar thumb terbaru selalu di tengah saat overflow
+  // App global portrait — unlock rotasi hanya selama kamera terbuka
+  // supaya user bisa miring HP dan UI ikut rotasi natural
+  useEffect(() => {
+    if (!visible) return;
+    ScreenOrientation.unlockAsync();
+    return () => {
+      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+    };
+  }, [visible]);
+
   useEffect(() => {
     if (!stripRef.current || stripWidth === 0 || photos.length === 0) return;
     const n = photos.length;
@@ -111,14 +127,23 @@ export default function CameraCapture({ visible, remaining, onDone, onClose }: P
           ref={cameraRef}
           style={StyleSheet.absoluteFill}
           facing="back"
+          flash={flashMode}
           onCameraReady={() => setIsReady(true)}
         />
 
         <View style={styles.topBar}>
-          <View style={styles.topBarSpacer} />
           <Text style={styles.counter}>
             {photos.length}/{remaining} foto
           </Text>
+          <View style={styles.topBarSpacer} />
+          <Pressable onPress={cycleFlash} style={styles.flashBtn}>
+            <Ionicons
+              name={flashMode === 'off' ? 'flash-off' : 'flash'}
+              size={16}
+              color={flashMode === 'off' ? 'rgba(255,255,255,0.7)' : '#FFD60A'}
+            />
+            <Text style={styles.flashLabel}>{flashMode.toUpperCase()}</Text>
+          </Pressable>
         </View>
 
         {photos.length > 0 ? (
@@ -244,6 +269,21 @@ const styles = StyleSheet.create({
   topBarSpacer: {
     flex: 1,
   },
+  flashBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    borderRadius: 14,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  flashLabel: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
   counter: {
     color: '#fff',
     fontSize: 14,
@@ -297,9 +337,12 @@ const styles = StyleSheet.create({
     right: 0,
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     paddingHorizontal: 24,
-    paddingBottom: 40,
-    paddingTop: 16,
+    paddingBottom: 36,
+    paddingTop: 14,
   },
   bottomSide: {
     flex: 1,
@@ -309,6 +352,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   sideBtn: {
+    minWidth: 72,
+    alignItems: 'center',
     paddingVertical: 10,
     paddingHorizontal: 8,
   },
@@ -339,7 +384,7 @@ const styles = StyleSheet.create({
     opacity: 0.4,
   },
   doneText: {
-    color: Colors.primaryRed,
+    color: '#fff',
     fontSize: 18,
     fontWeight: '700',
   },

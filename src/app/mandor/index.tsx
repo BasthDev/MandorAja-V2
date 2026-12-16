@@ -67,8 +67,16 @@ export default function MandorHomeScreen() {
   };
 
   const handleLogout = async () => {
-    await signOut();
-    authSignOut();
+    try {
+      await signOut();
+    } catch {
+      // tetap lanjut ke auth screen meski signOut error
+    }
+    try {
+      await authSignOut();
+    } catch {
+      // abaikan
+    }
     router.replace('/auth');
   };
 

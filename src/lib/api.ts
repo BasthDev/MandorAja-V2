@@ -878,3 +878,91 @@ export async function sendChatMessage(projectId: string, content: string): Promi
     throw new Error(friendlyError(e, 'Gagal mengirim pesan.'));
   }
 }
+
+export interface ProjectExpense {
+  id: string;
+  projectId: string;
+  requestedBy: string;
+  expenseType: 'material' | 'labor_wage' | 'operational' | string;
+  description: string;
+  amount: number;
+  receiptPath: string | null;
+  status: 'pending' | 'approved' | 'rejected' | string;
+  createdAt: string;
+}
+
+export async function fetchProjectExpenses(projectId: string): Promise<ProjectExpense[]> {
+  try {
+    const { data, error } = await supabase
+      .from('project_expenses')
+      .select('*')
+      .eq('project_id', projectId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((row: Record<string, unknown>) => ({
+      id: row.id as string,
+      projectId: row.project_id as string,
+      requestedBy: row.requested_by as string,
+      expenseType: (row.expense_type as string) ?? 'operational',
+      description: (row.description as string) ?? '',
+      amount: Number(row.amount ?? 0),
+      receiptPath: (row.receipt_path as string) ?? null,
+      status: (row.status as string) ?? 'pending',
+      createdAt: row.created_at as string,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function submitProjectExpense(params: {
+  projectId: string;
+  expenseType: string;
+  description: string;
+  amount: number;
+  receiptUri?: string | null;
+}): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+
+    let receiptPath: string | null = null;
+    if (params.receiptUri) {
+      const file = new File(params.receiptUri);
+      const base64 = await file.base64();
+      const bytes = base64ToArrayBuffer(base64);
+      receiptPath = `${params.projectId}/${user.id}/struk_${Date.now()}.jpg`;
+      const { error: upErr } = await supabase.storage
+        .from('expense-receipts')
+        .upload(receiptPath, bytes, { contentType: 'image/jpeg' });
+      if (upErr) throw upErr;
+    }
+
+    const { error } = await supabase.from('project_expenses').insert({
+      project_id: params.projectId,
+      requested_by: user.id,
+      expense_type: params.expenseType,
+      description: params.description.trim(),
+      amount: Math.round(params.amount),
+      receipt_path: receiptPath,
+    });
+    if (error) throw error;
+  } catch (e) {
+    const raw =
+      e instanceof Error ? e.message : ((e as { message?: string })?.message ?? '');
+    throw new Error(raw || friendlyError(e, 'Gagal mengajukan biaya.'));
+  }
+}
+
+export async function getExpenseReceiptUrl(path: string): Promise<string | null> {
+  try {
+    const { data } = await supabase.storage
+      .from('expense-receipts')
+      .createSignedUrl(path, 3600);
+    return data?.signedUrl ?? null;
+  } catch {
+    return null;
+  }
+}

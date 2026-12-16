@@ -1,21 +1,35 @@
 import React from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Receipt } from 'lucide-react';
 import PaymentProofThumb from '../components/PaymentProofThumb';
-import { STATUS_META, type PaymentRow, type ProjectRow, type QuotationRow } from '../lib/types';
+import StorageGallery from '../components/StorageGallery';
+import {
+  EXPENSE_TYPE_LABEL,
+  STATUS_META,
+  type ExpenseRow,
+  type PaymentRow,
+  type ProfileRow,
+  type ProjectRow,
+  type QuotationRow,
+} from '../lib/types';
 
 export default function PaymentsPage({
   quotations,
   projects,
   payments,
+  expenses,
+  users,
   feeConfig,
   setFeeConfig,
   onPublishRab,
   onVerifyPayment,
   onRejectPayment,
+  onReviewExpense,
 }: {
   quotations: QuotationRow[];
   projects: ProjectRow[];
   payments: PaymentRow[];
+  expenses: ExpenseRow[];
+  users: ProfileRow[];
   feeConfig: Record<string, { type: 'percentage' | 'flat'; value: number }>;
   setFeeConfig: React.Dispatch<
     React.SetStateAction<Record<string, { type: 'percentage' | 'flat'; value: number }>>
@@ -23,10 +37,12 @@ export default function PaymentsPage({
   onPublishRab: (q: QuotationRow) => void;
   onVerifyPayment: (pay: PaymentRow) => void;
   onRejectPayment: (pay: PaymentRow) => void;
+  onReviewExpense: (exp: ExpenseRow, approve: boolean) => void;
 }) {
   const pendingQuotations = quotations.filter((q) => !q.admin_approved);
   const pendingPayments = payments.filter((p) => p.status === 'pending_verification');
   const awaitingDp = projects.filter((p) => p.status === 'awaiting_dp');
+  const pendingExpenses = expenses.filter((e) => e.status === 'pending');
 
   return (
     <div className="space-y-6">
@@ -186,6 +202,70 @@ export default function PaymentsPage({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Pengajuan Biaya Mandor */}
+      <div className="bg-white rounded-2xl border border-slate-200/70 p-5 shadow-xs space-y-4">
+        <div className="flex items-center gap-2 text-slate-900 font-semibold">
+          <Receipt className="w-5 h-5 text-amber-600" />
+          <h2>Pengajuan Biaya Mandor</h2>
+        </div>
+        {pendingExpenses.length === 0 ? (
+          <p className="text-sm text-slate-500 py-4 text-center">
+            Tidak ada pengajuan biaya yang menunggu persetujuan.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {pendingExpenses.map((exp) => {
+              const proj = projects.find((p) => p.id === exp.project_id);
+              const mandor = users.find((u) => u.id === exp.requested_by);
+              return (
+                <div key={exp.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-4 min-w-0">
+                    {exp.receipt_path ? (
+                      <StorageGallery
+                        bucket="expense-receipts"
+                        paths={[exp.receipt_path]}
+                        thumbClass="w-16 h-16"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-[10px] shrink-0">
+                        No Struk
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-900 truncate">
+                        {proj?.title ?? exp.project_id}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {EXPENSE_TYPE_LABEL[exp.expense_type] ?? exp.expense_type} •{' '}
+                        {mandor?.full_name ?? 'Mandor'} • Rp{' '}
+                        {Number(exp.amount).toLocaleString('id-ID')}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">
+                        {exp.description}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => onReviewExpense(exp, false)}
+                      className="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg transition"
+                    >
+                      Tolak
+                    </button>
+                    <button
+                      onClick={() => onReviewExpense(exp, true)}
+                      className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition"
+                    >
+                      Setujui
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

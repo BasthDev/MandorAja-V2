@@ -135,3 +135,21 @@ export const DEMO_USERS: ProfileRow[] = [
   { id: 'MND-002', full_name: 'Pak Joko (Mandor)', phone: '081345678901', role: 'mandor', created_at: new Date().toISOString() },
   { id: 'ADM-001', full_name: 'Admin MandorAja', phone: '081111222333', role: 'admin', created_at: new Date().toISOString() },
 ];
+
+export interface ExpenseRow {
+  id: string;
+  project_id: string;
+  requested_by: string;
+  expense_type: 'material' | 'labor_wage' | 'operational' | string;
+  description: string;
+  amount: number;
+  receipt_path: string | null;
+  status: 'pending' | 'approved' | 'rejected' | string;
+  created_at: string;
+}
+
+export const EXPENSE_TYPE_LABEL: Record<string, string> = {
+  material: 'Material',
+  labor_wage: 'Upah',
+  operational: 'Operasional',
+};

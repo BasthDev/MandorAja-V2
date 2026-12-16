@@ -17,6 +17,8 @@ import { Menu, TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from '../../../components/GradientHeader';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
+import ExpenseRequestModal from '../../../components/ExpenseRequestModal';
+import ExpenseReceiptThumb from '../../../components/ExpenseReceiptThumb';
 import { Colors } from '../../../lib/theme';
 import {
   PROJECT_STATUS_LABEL,
@@ -26,11 +28,13 @@ import {
 import {
   claimProjectForSurvey,
   fetchProjectById,
+  fetchProjectExpenses,
   fetchUnits,
   getSignedPhotoUrls,
   submitDailyLog,
   submitProjectRab,
   updateProjectStatus,
+  type ProjectExpense,
   type UnitOption,
 } from '../../../lib/api';
 import { supabase } from '../../../lib/supabase';
@@ -76,6 +80,10 @@ export default function MandorProjectDetailScreen() {
   const [logPhotos, setLogPhotos] = React.useState<string[]>([]);
   const [unitMenuIdx, setUnitMenuIdx] = React.useState<number | null>(null);
 
+  // Project expenses state
+  const [expenses, setExpenses] = React.useState<ProjectExpense[]>([]);
+  const [showExpenseModal, setShowExpenseModal] = React.useState(false);
+
   const sortedUnits = React.useMemo(
     () =>
       [...units].sort((a, b) =>
@@ -95,6 +103,7 @@ export default function MandorProjectDetailScreen() {
       }
       const unitList = await fetchUnits();
       setUnits(unitList);
+      setExpenses(await fetchProjectExpenses(id));
     } catch (e) {
       Alert.alert('Error', e instanceof Error ? e.message : 'Gagal memuat proyek');
     } finally {
@@ -114,7 +123,7 @@ export default function MandorProjectDetailScreen() {
           const urls = await getSignedPhotoUrls(p.photoPaths);
           if (active) setPhotoUrls(urls);
         }
-        const [unitList, existingQ] = await Promise.all([
+        const [unitList, existingQ, expList] = await Promise.all([
           fetchUnits(),
           supabase
             .from('quotations')
@@ -123,9 +132,11 @@ export default function MandorProjectDetailScreen() {
             .order('version', { ascending: false })
             .limit(1)
             .maybeSingle(),
+          fetchProjectExpenses(id),
         ]);
         if (!active) return;
         setUnits(unitList);
+        setExpenses(expList);
         setHasSubmittedRab(Boolean(existingQ.data));
         if (existingQ.data && Array.isArray(existingQ.data.items)) {
           setSubmittedRabItems(existingQ.data.items);
@@ -655,6 +666,56 @@ export default function MandorProjectDetailScreen() {
           </View>
         )}
 
+        {/* Pengajuan Biaya */}
+        {project.status === 'in_progress' && (
+          <View style={styles.card}>
+            <View style={styles.expenseHeader}>
+              <Text style={styles.sectionTitle}>Pengajuan Biaya</Text>
+              <Pressable onPress={() => setShowExpenseModal(true)} style={styles.expenseAddBtn}>
+                <Ionicons name="add" size={16} color="#fff" />
+                <Text style={styles.expenseAddText}>Ajukan</Text>
+              </Pressable>
+            </View>
+            {expenses.length === 0 ? (
+              <Text style={styles.desc}>Belum ada pengajuan biaya untuk proyek ini.</Text>
+            ) : (
+              expenses.map((ex) => (
+                <View key={ex.id} style={styles.expenseRow}>
+                  {ex.receiptPath ? <ExpenseReceiptThumb path={ex.receiptPath} /> : null}
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.expenseTopRow}>
+                      <Text style={styles.expenseType}>
+                        {ex.expenseType === 'material'
+                          ? 'Material'
+                          : ex.expenseType === 'labor_wage'
+                            ? 'Upah'
+                            : 'Operasional'}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.expenseStatus,
+                          ex.status === 'approved' && { color: '#047857' },
+                          ex.status === 'rejected' && { color: '#B91C1C' },
+                        ]}
+                      >
+                        {ex.status === 'pending'
+                          ? 'Menunggu'
+                          : ex.status === 'approved'
+                            ? 'Disetujui'
+                            : 'Ditolak'}
+                      </Text>
+                    </View>
+                    <Text style={styles.expenseDesc} numberOfLines={2}>{ex.description}</Text>
+                    <Text style={styles.expenseAmount}>
+                      Rp {Math.round(ex.amount).toLocaleString('id-ID')}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
         {/* Diskusi dengan Client */}
         <Pressable
           onPress={() => router.push(`/chat/${project.id}`)}
@@ -673,6 +734,16 @@ export default function MandorProjectDetailScreen() {
         {/* Riwayat Laporan Harian */}
         <ProjectLogTimeline projectId={project.id} />
       </ScrollView>
+
+      <ExpenseRequestModal
+        projectId={project.id}
+        visible={showExpenseModal}
+        onClose={() => setShowExpenseModal(false)}
+        onSubmitted={() => {
+          Alert.alert('Terkirim', 'Pengajuan biaya dikirim ke admin untuk disetujui.');
+          loadData();
+        }}
+      />
 
       <Modal visible={showRabModal} animationType="slide" onRequestClose={() => setShowRabModal(false)}>
         <View style={styles.container}>
@@ -924,4 +995,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  expenseHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  expenseAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.primaryRed,
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  expenseAddText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  expenseRow: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  expenseTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  expenseType: { fontSize: 12, fontWeight: '700', color: Colors.darkNavy },
+  expenseStatus: { fontSize: 11, fontWeight: '700', color: '#B45309' },
+  expenseDesc: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  expenseAmount: { fontSize: 13, fontWeight: '700', color: Colors.primaryRed, marginTop: 4 },
 });

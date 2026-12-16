@@ -31,7 +31,7 @@ MandorAjav2/
 │   │   ├── change-password.tsx  # Re-auth password lama → updateUser (halaman sendiri)
 │   │   ├── chat/
 │   │   │   └── [projectId].tsx  # Room diskusi per proyek (shared client↔mandor):
-│   │   │                        #   bubble chat, polling 4 dtk, composer multiline
+│   │   │                        #   bubble chat, Supabase Realtime, composer multiline
 │   │   ├── client/
 │   │   │   ├── index.tsx        # Home klien: list proyek, FAB "Survei Baru", pull-refresh
 │   │   │   └── project/
@@ -47,6 +47,9 @@ MandorAjav2/
 │   │           │                #   (auto-log 100%), card Diskusi
 │   │           └── rab/[id].tsx # Rincian RAB yang sudah dikirim
 │   ├── components/
+│   │   ├── ExpenseRequestModal.tsx # Form pengajuan biaya mandor (tipe/desc/nominal/
+│   │   │                            #   struk opsional → expense-receipts)
+│   │   ├── ExpenseReceiptThumb.tsx # Thumbnail struk → PhotoViewer fullscreen
 │   │   ├── CreateProjectSheet.tsx  # BottomSheetModal form survei (Paper inputs, Menu kategori,
 │   │   │                            #   MapLocationPicker, foto 1–5, validasi lengkap,
 │   │   │                            #   border radius 24)
@@ -76,7 +79,7 @@ MandorAjav2/
 │       │                          #   base64ToArrayBuffer, UUID v4 manual (Hermes)
 │       └── rab.ts                 # Helper kalkulasi RAB
 ├── admin-web/                     # Dashboard admin — lihat §1.2
-├── supabase/migrations/           # Semua migrasi SQL (001–013) — canonical copy
+├── supabase/migrations/           # Semua migrasi SQL (001–014) — canonical copy
 ├── docs/                          # Dokumentasi tambahan
 └── AGENTS.md                      # Rules project (expo install, CNG, docs SDK 58)
 ```
@@ -157,8 +160,8 @@ supabase/migrations/              # 001–003 (canonical awal — 004+ ada di re
   ditolak+alasan) → **upload bukti transfer** (kamera/galeri) → bucket
   `payment-proofs` → status `pending_verification` → admin verifikasi
 - Riwayat laporan mandor: timeline stepper + foto thumbnail → fullscreen swipe viewer
-- **Diskusi Proyek**: card link → `/chat/[projectId]` — chat text dengan mandor
-  (polling 4 dtk, bubble sendiri/partner + nama pengirim)
+- **Diskusi Proyek**: card link → `/chat/[projectId]` — chat text realtime
+  (Supabase Realtime, bubble sendiri/partner + nama pengirim)
 
 ### Mandor (mobile)
 - Home: daftar proyek + filter status (survei/negosiasi/DP/berjalan/selesai)
@@ -171,7 +174,11 @@ supabase/migrations/              # 001–003 (canonical awal — 004+ ada di re
   → upload `project-photos/{project}/{uid}/log_*.jpg` → insert `project_logs`
 - **Tandai Selesai** → auto-insert log 100% lalu status `completed`
 - Riwayat laporan + foto fullscreen (tetap tampil setelah completed — migrasi 011)
-- **Diskusi Proyek**: card link → `/chat/[projectId]` — chat text dengan client
+- **Pengajuan Biaya** (`in_progress`): form modal — jenis (material/upah/
+  operasional), deskripsi, nominal, foto struk opsional → `expense-receipts` →
+  admin approve; list status pengajuan sendiri
+- **Diskusi Proyek**: card link → `/chat/[projectId]` — chat text realtime (Supabase
+  Realtime) dengan client
 
 ### Admin (web)
 - Login dashboard (wajib role admin + aktif)
@@ -231,8 +238,8 @@ custom — client talk langsung ke Supabase dengan anon key; keamanan murni RLS.
 | `quotations` | project_id, version, items (JSONB), base_amount, fee_type/value, service_fee, total_amount, admin_approved, status | items: uraian/spec/cost_type/vol/unit/harga |
 | `payments` | project_id, quotation_id, termin_order/name, amount, proof_image_path, upload_attempt_count (≤5), status, rejection_reason, verified_by/at | DP/termin — client upload bukti → admin verifikasi |
 | `project_logs` | client_report_id (UUID unik), project_id, mandor_id, progress_percentage, notes, photo_paths, created_at | **bukan `daily_logs`** — `daily_logs` (migrasi 005) legacy, jangan dipakai |
-| `project_expenses` | pengajuan biaya mandor (material/labor/operational) + receipt_path + status pending/approved/rejected | UI belum ada |
-| `chat_messages` | project_id, sender_id, message_type (text/image/quotation_card), content, quotation_id | Chat per proyek client↔mandor (migrasi 013) |
+| `project_expenses` | pengajuan biaya mandor (material/labor/operational) + receipt_path + status pending/approved/rejected | Mandor ajukan + admin approve (migrasi 014) |
+| `chat_messages` | project_id, sender_id, message_type (text/image/quotation_card), content, quotation_id | Chat per proyek client↔mandor, **Supabase Realtime** (migrasi 013+014) |
 | `units` | kode & nama satuan RAB (m2, m3, ls, dll.) | dipakai RAB builder |
 | `push_tokens` | token Expo push per user | infrastruktur notif |
 | `audit_logs` | jejak aksi admin | read-only admin |
@@ -245,7 +252,7 @@ custom — client talk langsung ke Supabase dengan anon key; keamanan murni RLS.
 | `project-photos` | foto survei proyek & foto laporan harian | `{project_id}/{user_id}/{file}.jpg` — INSERT: admin, client pemilik, surveyor (pending_survey), mandor (in_progress); SELECT sama + mandor assigned semua status (migrasi 011) |
 | `avatars` | foto profil | `{user_id}/avatar.jpg` — hanya milik sendiri (migrasi 003) |
 | `payment-proofs` | bukti transfer DP | `{project_id}/{payment_id}/...` max 6 file |
-| `expense-receipts` | struk pengeluaran | `{project_id}/{user_id}/...` (UI belum) |
+| `expense-receipts` | struk pengeluaran mandor | `{project_id}/{user_id}/...` — INSERT mandor (in_progress), SELECT mandor sendiri + admin |
 
 ### Migrasi (`supabase/migrations/` — canonical copy di repo ini)
 
@@ -264,9 +271,10 @@ custom — client talk langsung ke Supabase dengan anon key; keamanan murni RLS.
 | `011_mandor_read_completed_history.sql` | Mandor assigned tetap baca `project_logs` + foto di semua status (completed/cancelled) |
 | `012_payments_dp_flow.sql` | Policy INSERT/UPDATE `payments` (client upload bukti DP) + bucket `payment-proofs` |
 | `013_chat_mandor_access.sql` | RLS `chat_messages`: mandor assigned boleh SELECT + INSERT text/image (client tetap bisa sampai masa garansi) |
+| `014_expenses_admin_update_and_realtime.sql` | `chat_messages` masuk publication `supabase_realtime` (chat realtime) + GRANT/policy UPDATE `project_expenses` untuk admin approve/reject |
 
 ⚠️ **Wajib dijalankan manual** di Supabase Dashboard → SQL Editor secara berurutan.
-Status: **001–013 sudah dijalankan semua**.
+Status: **001–013 sudah dijalankan**; **014 perlu di-run** (realtime chat + admin approve expenses).
 
 ### Konfigurasi
 
@@ -304,9 +312,9 @@ Verifikasi terakhir: `tsc` ✅ `expo lint` ✅ (app); admin-web `tsc -b` + `oxli
 | Fitur | Status | Catatan |
 | :--- | :--- | :--- |
 | Upload bukti DP (client) + verifikasi bergambar (admin) | **Selesai (v1)** | Client upload bukti TF → `payment-proofs` → `pending_verification`; admin web tampilkan gambar + verify/tolak |
-| Chat proyek | **Selesai (v1)** | `/chat/[projectId]` shared client↔mandor, polling 4 dtk. Next: realtime subscription, kirim gambar, "tag proyek" lintas sesi, unread badge |
+| Chat proyek | **Selesai (v2)** | `/chat/[projectId]` shared client↔mandor via **Supabase Realtime** postgres_changes. Next: kirim gambar, "tag proyek" lintas sesi, unread badge |
 | Payment gateway (Midtrans/Xendit/dsb.) | **Nanti** | DP & termin via gateway; `payments` + `payment-proofs` sudah jadi fallback manual |
-| Pengajuan biaya mandor (`project_expenses`) | Belum | Butuh UI mandor (form + struk) + admin approve; tabel + bucket `expense-receipts` sudah ada |
+| Pengajuan biaya mandor (`project_expenses`) | **Selesai (v1)** | Mandor: form di detail proyek (tipe/desc/nominal/struk opsional) → `expense-receipts`; admin web: antrean approve/tolak di tab Verifikasi |
 | Notifikasi push | Infrastruktur siap | `push_tokens` ada; perlu setup Expo push / FCM |
 | Deploy admin-web | Belum | `npm run build` → hosting statis (Vercel/Netlify/VM) |
 | Admin di mobile | Tidak direncanakan | Admin sengaja dibatasi ke web (mobile auto sign-out role admin) |
@@ -328,5 +336,6 @@ Verifikasi terakhir: `tsc` ✅ `expo lint` ✅ (app); admin-web `tsc -b` + `oxli
 6. **Flutter v1 (`D:\MandorAja`) adalah referensi migrasi** — jangan tambah fitur
    baru di sana; semua pengembangan baru di repo ini.
 7. **Uji migrasi baru selalu di SQL Editor dulu** — app tidak auto-migrate.
-8. **Backlog keamanan**: `handleAssignMandor` di web set `surveyor_id` ikut
-   berubah — review apakah disengaja; `audit_logs` belum ditampilkan di web.
+8. **`surveyor_id` vs `mandor_id`** — `handleAssignMandor` di web sudah
+   diperbaiki: hanya mengisi `surveyor_id` jika masih NULL (tidak menimpa
+   surveyor yang sudah klaim). `audit_logs` belum ditampilkan di web.

@@ -24,8 +24,6 @@ import {
 import { Colors } from '../../lib/theme';
 import { PROJECT_STATUS_LABEL, type Project } from '../../lib/types';
 
-const POLL_MS = 4000;
-
 function formatTime(iso: string): string {
   const d = new Date(iso);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -64,14 +62,31 @@ export default function ChatScreen() {
     }
   }, [projectId]);
 
+  // Initial load + Supabase Realtime subscription (postgres_changes INSERT).
+  // Butuh migrasi 014: chat_messages masuk publication supabase_realtime.
   useEffect(() => {
     const boot = setTimeout(() => void load(), 0);
-    const timer = setInterval(() => void load(), POLL_MS);
+    if (!projectId) {
+      return () => clearTimeout(boot);
+    }
+    const channel = supabase
+      .channel(`chat:${projectId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `project_id=eq.${projectId}`,
+        },
+        () => void load(),
+      )
+      .subscribe();
     return () => {
       clearTimeout(boot);
-      clearInterval(timer);
+      void supabase.removeChannel(channel);
     };
-  }, [load]);
+  }, [load, projectId]);
 
   const handleSend = async () => {
     const text = input.trim();

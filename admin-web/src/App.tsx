@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
@@ -11,6 +12,7 @@ import {
   type QuotationRow,
   type TabKey,
   type DailyLogRow,
+  type ExpenseRow,
 } from './lib/types';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
@@ -31,6 +33,7 @@ export default function App() {
   const [quotations, setQuotations] = useState<QuotationRow[]>([]);
   const [dailyLogs, setDailyLogs] = useState<DailyLogRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
   const [feeConfig, setFeeConfig] = useState<Record<string, { type: 'percentage' | 'flat'; value: number }>>({});
   const [loading, setLoading] = useState(false);
   const [pendingMandor, setPendingMandor] = useState<Record<string, string>>({});
@@ -48,18 +51,20 @@ export default function App() {
     if (!supabase) return;
     setLoading(true);
     try {
-      const [{ data: projData }, { data: profData }, { data: quotData }, { data: logData }, { data: payData }] = await Promise.all([
+      const [{ data: projData }, { data: profData }, { data: quotData }, { data: logData }, { data: payData }, { data: expData }] = await Promise.all([
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         supabase.from('quotations').select('*').order('created_at', { ascending: false }),
         supabase.from('project_logs').select('*').order('created_at', { ascending: false }),
         supabase.from('payments').select('*').order('created_at', { ascending: false }),
+        supabase.from('project_expenses').select('*').order('created_at', { ascending: false }),
       ]);
       if (projData) setProjects(projData as ProjectRow[]);
       if (profData) setUsers(profData as ProfileRow[]);
       if (quotData) setQuotations(quotData as QuotationRow[]);
       if (logData) setDailyLogs(logData as DailyLogRow[]);
       if (payData) setPayments(payData as PaymentRow[]);
+      if (expData) setExpenses(expData as ExpenseRow[]);
     } finally {
       setLoading(false);
     }
@@ -137,10 +142,13 @@ export default function App() {
   }, [projects, statusFilter, search]);
 
   const handleAssignMandor = async (projectId: string, mandorId: string) => {
+    // Jangan timpa surveyor_id yang sudah terisi — surveyor ≠ mandor.
+    const existing = projects.find((p) => p.id === projectId);
+    const surveyorUpdate = existing?.surveyor_id ? {} : { surveyor_id: mandorId };
     if (supabase) {
       const { error } = await supabase
         .from('projects')
-        .update({ mandor_id: mandorId, surveyor_id: mandorId, status: 'negotiating' })
+        .update({ mandor_id: mandorId, ...surveyorUpdate, status: 'negotiating' })
         .eq('id', projectId);
       if (error) {
         alert(`Gagal menugaskan mandor: ${error.message}`);
@@ -190,6 +198,24 @@ export default function App() {
       .eq('id', pay.id);
     if (error) {
       alert(`Gagal menolak pembayaran: ${error.message}`);
+      return;
+    }
+    await fetchData();
+  };
+
+  const handleReviewExpense = async (exp: ExpenseRow, approve: boolean) => {
+    if (!supabase || !session) return;
+    if (!approve && !window.confirm('Tolak pengajuan biaya ini?')) return;
+    const { error } = await supabase
+      .from('project_expenses')
+      .update({
+        status: approve ? 'approved' : 'rejected',
+        approved_by: session.user.id,
+        reviewed_at: new Date().toISOString(),
+      })
+      .eq('id', exp.id);
+    if (error) {
+      alert(`Gagal memproses pengajuan: ${error.message}`);
       return;
     }
     await fetchData();
@@ -271,6 +297,18 @@ export default function App() {
         />
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
+          {!isSupabaseConfigured && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex items-center gap-2.5 text-sm text-amber-800">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>Mode Demo aktif</strong> — data yang tampil adalah data lokal
+                palsu dan tidak tersimpan ke database. Set{' '}
+                <code className="text-xs bg-amber-100 px-1 rounded">VITE_SUPABASE_URL</code> &{' '}
+                <code className="text-xs bg-amber-100 px-1 rounded">VITE_SUPABASE_ANON_KEY</code> di{' '}
+                <code className="text-xs bg-amber-100 px-1 rounded">.env</code> untuk data live.
+              </span>
+            </div>
+          )}
           {activeTab === 'overview' && <OverviewPage projects={projects} />}
           {activeTab === 'projects' && (
             <ProjectsPage
@@ -289,11 +327,14 @@ export default function App() {
               quotations={quotations}
               projects={projects}
               payments={payments}
+              expenses={expenses}
+              users={users}
               feeConfig={feeConfig}
               setFeeConfig={setFeeConfig}
               onPublishRab={handlePublishRab}
               onVerifyPayment={handleVerifyPayment}
               onRejectPayment={handleRejectPayment}
+              onReviewExpense={handleReviewExpense}
             />
           )}
           {activeTab === 'users' && <UsersPage users={users} />}

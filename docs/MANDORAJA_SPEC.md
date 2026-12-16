@@ -83,10 +83,14 @@ pending_survey ──► negotiating ──► awaiting_dp ──► in_progress
   - Daftar proyek dengan badge status & lokasi.
   - Navigasi ke `/mandor/project/[id]`.
 - **`/mandor/project/[id]` (`project/[id].tsx`)**:
-  - Informasi proyek, alamat, koordinat, dan foto awal dari Client.
+  - Informasi proyek, alamat, tombol **Lihat di Map** (Google Maps), dan foto awal dari Client.
   - **Klaim Survei** (saat `pending_survey` & belum ada mandor).
-  - **RAB Builder** (saat `negotiating`): tambah/hapus item pekerjaan (uraian, volume, satuan, harga satuan), kalkulasi total otomatis, dan kirim RAB.
-  - **Input Progres Harian** (saat `in_progress`): slider/input persentase progres, catatan lapangan, upload foto progres, dan tombol **Tandai Selesai** jika progres 100%.
+  - **RAB Builder** (saat `negotiating`): 9 divisi WBS, spesifikasi RKS, tipe biaya (`Borongan`/`Material`/`Upah`), satuan dari tabel `units`, kalkulasi subtotal & bobot % otomatis, dan kirim RAB ke Admin (`admin_approved = false`).
+  - **Input Progres Harian** (saat `in_progress`): persentase progres, catatan lapangan, upload foto progres (Kamera / Galeri), dan tombol **Tandai Selesai** jika progres 100%.
+- **`/mandor/project/rab/[id]` (`project/rab/[id].tsx`)**:
+  - Halaman khusus rincian RAB dengan kartu terpisah per item.
+- **`/chat/[projectId]` (`chat/[projectId].tsx`)**:
+  - Ruang diskusi proyek real-time (`postgres_changes`), optimistic UI, dan pemicu `seen = true` saat user masuk ke halaman chat.
 
 ### D. Admin Web Dashboard (`admin-web/`)
 - **Responsive Layout**: Sidebar tetap di desktop (`lg+`), drawer/hamburger menu di tablet & mobile, top bar dengan pencarian & profil admin.
@@ -101,6 +105,9 @@ pending_survey ──► negotiating ──► awaiting_dp ──► in_progress
 
 - **`profiles`**: `id`, `full_name`, `phone`, `role` (`client` | `mandor` | `admin`), `avatar_url`, `created_at`
 - **`projects`**: `id`, `client_id`, `surveyor_id`, `mandor_id`, `title`, `category`, `description`, `address`, `latitude`, `longitude`, `status`, `photo_paths`, `warranty_end_date`, `created_at`
-- **`rab_items`**: `id`, `project_id`, `description`, `volume`, `unit`, `unit_price`, `total_price`
-- **`daily_logs`**: `id`, `project_id`, `mandor_id`, `notes`, `progress_percent`, `photo_paths`, `created_at`
+- **`quotations`**: `id`, `project_id`, `version`, `items`, `termin_plan`, `estimated_days`, `base_amount`, `fee_type` (`percentage` | `flat`), `fee_value`, `service_fee`, `total_amount`, `admin_approved`, `status`, `created_at`
+- **`rab_items`**: `id`, `quotation_id`, `project_id`, `division`, `description`, `spec`, `cost_type`, `volume`, `unit`, `unit_price`, `total_price`, `weight_percent`
+- **`units`**: `id`, `code`, `name`, `category`
+- **`daily_logs` / `project_logs`**: laporan progres harian, persentase progres, catatan, dan foto lapangan
+- **`chat_messages`**: `id`, `project_id`, `sender_id`, `message_type`, `content`, `seen`, `created_at`
 - **`payments`**: `id`, `project_id`, `amount`, `proof_url`, `status` (`pending` | `verified` | `rejected`), `created_at`

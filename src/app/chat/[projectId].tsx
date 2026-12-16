@@ -52,13 +52,30 @@ export default function ChatScreen() {
       setProject(proj);
       markChatMessagesSeen(projectId);
       setMessages((prev) => {
-        const seenIds = new Set(msgs.map((m) => m.id));
-        const pendingOptimistic = prev.filter(
-          (m) =>
-            m.id.startsWith('temp-') &&
-            !msgs.some((srv) => srv.senderId === uid && srv.content === m.content),
-        );
-        return [...msgs.filter((m, idx, arr) => arr.findIndex((x) => x.id === m.id) === idx && seenIds.has(m.id)), ...pendingOptimistic];
+        const seenIds = new Set<string>();
+        const dedupedServer = msgs.filter((m) => {
+          if (seenIds.has(m.id)) return false;
+          seenIds.add(m.id);
+          return true;
+        });
+        // Reconcile 1-to-1: setiap pesan temp-* hanya cocok dengan satu pesan baru dari server
+        const consumedServerIds = new Set<string>();
+        const pendingOptimistic = prev.filter((m) => {
+          if (!m.id.startsWith('temp-')) return false;
+          const match = dedupedServer.find(
+            (srv) =>
+              !consumedServerIds.has(srv.id) &&
+              srv.senderId === uid &&
+              srv.content === m.content &&
+              new Date(srv.createdAt).getTime() >= new Date(m.createdAt).getTime() - 10000,
+          );
+          if (match) {
+            consumedServerIds.add(match.id);
+            return false;
+          }
+          return true;
+        });
+        return [...dedupedServer, ...pendingOptimistic];
       });
       setError(null);
     } catch (e) {

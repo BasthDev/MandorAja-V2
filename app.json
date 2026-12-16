@@ -36,7 +36,17 @@
       ],
       "expo-font",
       "expo-image",
-      "./plugins/withAndroidSigning"
+      "./plugins/withAndroidSigning",
+      "./plugins/withTrimPermissions",
+      "./plugins/withProguardRules",
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "project": "mandoraja-mobile",
+          "organization": "basth-studio"
+        }
+      ]
     ],
     "scheme": "mandorajav2"
   }

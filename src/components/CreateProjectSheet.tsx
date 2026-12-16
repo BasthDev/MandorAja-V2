@@ -1,6 +1,7 @@
 import React, { forwardRef, useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -70,24 +71,45 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
       setMenuVisible(false);
     };
 
-    const pickPhotos = async () => {
-      if (photos.length >= 5) {
-        setInlineError('Maksimal 5 foto kondisi awal.');
+    const appendPhotos = (assets: { uri: string }[]) => {
+      if (assets.length === 0) return;
+      setPhotos((prev) => [
+        ...prev,
+        ...assets.slice(0, 5 - prev.length).map((a) => ({ uri: a.uri })),
+      ]);
+      setInlineError(null);
+    };
+
+    const pickFromCamera = async () => {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Izin Diperlukan', 'Izin kamera diperlukan untuk mengambil foto.');
         return;
       }
+      const res = await ImagePicker.launchCameraAsync({ quality: 0.75 });
+      if (!res.canceled && res.assets[0]) appendPhotos([res.assets[0]]);
+    };
+
+    const pickFromGallery = async () => {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsMultipleSelection: true,
         quality: 0.75,
         selectionLimit: 5 - photos.length,
       });
-      if (!result.canceled && result.assets.length > 0) {
-        setPhotos((prev) => [
-          ...prev,
-          ...result.assets.slice(0, 5 - prev.length).map((a) => ({ uri: a.uri })),
-        ]);
-        setInlineError(null);
+      if (!result.canceled) appendPhotos(result.assets);
+    };
+
+    const pickPhotos = () => {
+      if (photos.length >= 5) {
+        setInlineError('Maksimal 5 foto kondisi awal.');
+        return;
       }
+      Alert.alert('Tambah Foto Kondisi', 'Ambil foto dari mana?', [
+        { text: 'Kamera', onPress: () => void pickFromCamera() },
+        { text: 'Galeri', onPress: () => void pickFromGallery() },
+        { text: 'Batal', style: 'cancel' },
+      ]);
     };
 
     const submit = async () => {

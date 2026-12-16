@@ -49,7 +49,9 @@ export default function OptionPickerDialog({
                       key={oi}
                       onPress={() => {
                         onClose();
-                        opt.onPress();
+                        // Tunggu Modal selesai dismiss sebelum launch picker,
+                        // supaya activity baru (kamera/galeri) tidak bentrok
+                        setTimeout(() => opt.onPress(), 300);
                       }}
                       style={[
                         styles.optionCard,

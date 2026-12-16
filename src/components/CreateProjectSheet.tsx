@@ -19,6 +19,7 @@ import { Menu, TextInput as PaperTextInput } from 'react-native-paper';
 import { Colors } from '../lib/theme';
 import { createProjectRequest, type PickedPhoto } from '../lib/api';
 import MapLocationPicker, { type PickedLocation } from './MapLocationPicker';
+import CameraCapture from './CameraCapture';
 import OptionPickerDialog from './OptionPickerDialog';
 import PressableButton from './PressableButton';
 
@@ -50,6 +51,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     const [showMap, setShowMap] = useState(false);
     const [menuVisible, setMenuVisible] = useState(false);
     const [photoDialogVisible, setPhotoDialogVisible] = useState(false);
+    const [showCamera, setShowCamera] = useState(false);
 
     const snapPoints = React.useMemo(() => ['92%'], []);
 
@@ -81,14 +83,8 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
       setInlineError(null);
     };
 
-    const pickFromCamera = async () => {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        setInlineError('Izin kamera diperlukan untuk mengambil foto.');
-        return;
-      }
-      const res = await ImagePicker.launchCameraAsync({ quality: 0.75 });
-      if (!res.canceled && res.assets[0]) appendPhotos([res.assets[0]]);
+    const pickFromCamera = () => {
+      setShowCamera(true);
     };
 
     const pickFromGallery = async () => {
@@ -300,13 +296,20 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
           }}
         />
 
+        <CameraCapture
+          visible={showCamera}
+          remaining={5 - photos.length}
+          onClose={() => setShowCamera(false)}
+          onDone={(taken) => appendPhotos(taken)}
+        />
+
         <OptionPickerDialog
           visible={photoDialogVisible}
           title="Tambah Foto Kondisi"
-          message="Apakah Anda yakin ingin keluar dari MandorAja?"
+          message="Silahkan pilih foto untuk menambahkan foto kondisi:"
           onClose={() => setPhotoDialogVisible(false)}
           options={[
-            { label: 'Kamera', icon: 'camera', onPress: () => void pickFromCamera() },
+            { label: 'Kamera', icon: 'camera', onPress: pickFromCamera },
             { label: 'Galeri', icon: 'images', onPress: () => void pickFromGallery() },
           ]}
         />

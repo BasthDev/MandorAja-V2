@@ -36,6 +36,12 @@
       ],
       "expo-font",
       "expo-image",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Izinkan MandorAja mengakses kamera untuk mengambil foto kondisi proyek."
+        }
+      ],
       "./plugins/withAndroidSigning",
       "./plugins/withTrimPermissions",
       "./plugins/withProguardRules",

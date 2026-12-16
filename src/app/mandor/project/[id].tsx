@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Modal,
@@ -317,50 +316,34 @@ export default function MandorProjectDetailScreen() {
       'Selesaikan Proyek?',
       `Proyek akan ditandai selesai dan masa garansi dimulai.${warnText}`,
       [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Selesaikan',
-        onPress: async () => {
-          setSubmitting(true);
-          try {
-            // Insert log 100% dulu — trigger project_logs mewajibkan status in_progress
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Selesaikan',
+          onPress: async () => {
+            setSubmitting(true);
             try {
-              await submitDailyLog({
-                projectId: project.id,
-                notes: 'Proyek ditandai selesai. Pekerjaan 100% rampung.',
-                progressPercent: 100,
-                photoUris: [],
-              });
-            } catch (logErr) {
-              console.warn('Auto log gagal:', logErr);
+              // Insert log 100% dulu — trigger project_logs mewajibkan status in_progress
+              try {
+                await submitDailyLog({
+                  projectId: project.id,
+                  notes: 'Proyek ditandai selesai. Pekerjaan 100% rampung.',
+                  progressPercent: 100,
+                  photoUris: [],
+                });
+              } catch (logErr) {
+                console.warn('Auto log gagal:', logErr);
+              }
+              await updateProjectStatus(project.id, 'completed');
+              await loadData();
+            } catch (e) {
+              Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal menyelesaikan proyek');
+            } finally {
+              setSubmitting(false);
             }
-            await updateProjectStatus(project.id, 'completed');
-            await loadData();
-          } catch (e) {
-            Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal menyelesaikan proyek');
-          } finally {
-            setSubmitting(false);
-          }
+          },
         },
-      },
-    ]);
+      ]);
   };
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={Colors.primaryRed} />
-      </View>
-    );
-  }
-
-  if (!project) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.emptyText}>Proyek tidak ditemukan.</Text>
-      </View>
-    );
-  }
 
   const rabTotal = rabItems.reduce((sum, r) => sum + r.volume * r.unitPrice, 0);
 
@@ -380,8 +363,8 @@ export default function MandorProjectDetailScreen() {
   return (
     <View style={styles.container}>
       <GradientHeader
-        title={project.title}
-        subtitle={PROJECT_STATUS_LABEL[project.status]}
+        title={project?.title ?? 'Detail Proyek'}
+        subtitle={project ? PROJECT_STATUS_LABEL[project.status] : 'Memuat data...'}
         leading={
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
@@ -389,417 +372,421 @@ export default function MandorProjectDetailScreen() {
         }
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Info Proyek */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Informasi Proyek</Text>
-
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Kategori</Text>
-            <Text style={styles.infoValue}>{project.category}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Alamat</Text>
-            <Text style={styles.infoValue}>{project.address}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Koordinat</Text>
-            <Text style={styles.infoValue}>
-              {project.latitude.toFixed(5)}, {project.longitude.toFixed(5)}
-            </Text>
-          </View>
-
-          <View style={styles.divider} />
-          <Text style={styles.descLabel}>Deskripsi</Text>
-          <Text style={styles.desc}>{project.description}</Text>
-
-          {photoUrls.length > 0 && (
-            <>
-              <View style={styles.divider} />
-              <Text style={styles.descLabel}>Foto Survei ({photoUrls.length})</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
-              >
-                {photoUrls.map((url, idx) => (
-                  <Pressable key={idx} onPress={() => setViewerIndex(idx)}>
-                    <Image source={{ uri: url }} style={styles.thumb} />
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </>
-          )}
-
-          {hasSubmittedRab && (
-            <Pressable
-              onPress={() => router.push(`/mandor/project/rab/${project.id}`)}
-              style={styles.lihatRabBtn}
-            >
-              <Text style={styles.lihatRabText}>Lihat Rincian RAB</Text>
-              <Ionicons name="chevron-forward" size={16} color={Colors.darkNavy} />
-            </Pressable>
-          )}
-        </View>
-
-        {/* Aksi: Klaim Survei */}
-        {project.status === 'pending_survey' && (
+      {project && (
+        <ScrollView contentContainerStyle={styles.content}>
+          {/* Info Proyek */}
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Survei Lapangan</Text>
-            <Text style={styles.desc}>
-              Klaim proyek ini untuk melakukan survei dan menyusun RAB bagi Client.
-            </Text>
-            <Pressable
-              style={[styles.primaryBtn, submitting && styles.btnDisabled]}
-              onPress={handleClaimSurvey}
-              disabled={submitting}
-            >
-              <Text style={styles.primaryBtnText}>
-                {submitting ? 'Memproses...' : 'Klaim & Mulai Survei'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
+            <Text style={styles.sectionTitle}>Informasi Proyek</Text>
 
-        {/* Aksi: RAB Builder */}
-        {project.status === 'negotiating' && hasSubmittedRab && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>RAB Sudah Dikirim</Text>
-            <Text style={styles.desc}>
-              RAB untuk proyek ini sudah dikirim ke Admin dan tidak dapat dikirim ulang. Menunggu review Admin & persetujuan Client.
-            </Text>
-          </View>
-        )}
-
-        {project.status === 'negotiating' && !hasSubmittedRab && (
-          <View style={styles.card}>
-            <View style={styles.rabRowHeader}>
-              <Text style={styles.sectionTitle}>Penyusunan RAB</Text>
-              <Pressable onPress={handlePrefillDemoRab}>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.primaryRed }}>
-                  + Isi Contoh RAB
-                </Text>
-              </Pressable>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Kategori</Text>
+              <Text style={styles.infoValue}>{project.category}</Text>
             </View>
-            {rabItems.map((item, idx) => (
-              <View key={idx} style={styles.rabRow}>
-                <View style={styles.rabRowHeader}>
-                  <Text style={styles.rabIndex}>Item #{idx + 1}</Text>
-                  {rabItems.length > 1 && (
-                    <Pressable onPress={() => handleRemoveRabRow(idx)}>
-                      <Ionicons name="trash-outline" size={18} color={Colors.primaryRed} />
-                    </Pressable>
-                  )}
-                </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Alamat</Text>
+              <Text style={styles.infoValue}>{project.address}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Koordinat</Text>
+              <Text style={styles.infoValue}>
+                {project.latitude.toFixed(5)}, {project.longitude.toFixed(5)}
+              </Text>
+            </View>
 
-                <Text style={styles.fieldLabel}>Divisi Pekerjaan (Opsional)</Text>
+            <View style={styles.divider} />
+            <Text style={styles.descLabel}>Deskripsi</Text>
+            <Text style={styles.desc}>{project.description}</Text>
+
+            {photoUrls.length > 0 && (
+              <>
+                <View style={styles.divider} />
+                <Text style={styles.descLabel}>Foto Survei ({photoUrls.length})</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.unitChips}
+                  contentContainerStyle={{ gap: 8 }}
                 >
-                  {RAB_DIVISIONS.map((div) => (
-                    <Pressable
-                      key={div}
-                      onPress={() => {
-                        const clean = item.description.replace(/^\[[^\]]+\]\s*/, '');
-                        handleUpdateRabRow(idx, { description: `[${div}] ${clean}` });
-                      }}
-                      style={styles.unitChip}
-                    >
-                      <Text style={styles.unitChipText}>{div}</Text>
+                  {photoUrls.map((url, idx) => (
+                    <Pressable key={idx} onPress={() => setViewerIndex(idx)}>
+                      <Image source={{ uri: url }} style={styles.thumb} />
                     </Pressable>
                   ))}
                 </ScrollView>
-                <PaperInput
-                  mode="outlined"
-                  label="Uraian Pekerjaan"
-                  placeholder="Contoh: Pasangan Pondasi Batu Kali"
-                  multiline
-                  value={item.description}
-                  onChangeText={(t) => handleUpdateRabRow(idx, { description: t })}
-                  style={styles.paperInput}
-                />
-                <PaperInput
-                  mode="outlined"
-                  label="Spesifikasi Singkat (RKS / Mutu)"
-                  placeholder="Contoh: Campuran 1 PC : 4 PP / Mutu K-225"
-                  multiline
-                  value={item.spec ?? ''}
-                  onChangeText={(t) => handleUpdateRabRow(idx, { spec: t })}
-                  style={styles.paperInput}
-                />
+              </>
+            )}
 
-                <Text style={styles.fieldLabel}>Tipe Biaya</Text>
-                <View style={[styles.rowInputs, { marginBottom: 10 }]}>
-                  {(['borongan', 'material', 'upah'] as const).map((ct) => {
-                    const active = (item.costType ?? 'borongan') === ct;
-                    return (
-                      <Pressable
-                        key={ct}
-                        onPress={() => handleUpdateRabRow(idx, { costType: ct })}
-                        style={[styles.unitChip, active && styles.unitChipActive, { flex: 1, alignItems: 'center' }]}
-                      >
-                        <Text style={[styles.unitChipText, active && styles.unitChipTextActive]}>
-                          {ct === 'borongan' ? 'Borongan' : ct === 'material' ? 'Material' : 'Upah'}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View style={styles.rowInputs}>
-                  <View style={{ flex: 1 }}>
-                    <PaperInput
-                      mode="outlined"
-                      label="Volume"
-                      placeholder="0"
-                      keyboardType="numeric"
-                      value={item.volume ? String(item.volume) : ''}
-                      onChangeText={(t) => handleUpdateRabRow(idx, { volume: Number(t) || 0 })}
-                      style={styles.paperInput}
-                    />
-                  </View>
-                  <View style={{ flex: 2 }}>
-                    <PaperInput
-                      mode="outlined"
-                      label="Harga Satuan (Rp)"
-                      placeholder="150000"
-                      keyboardType="numeric"
-                      value={item.unitPrice ? String(item.unitPrice) : ''}
-                      onChangeText={(t) => handleUpdateRabRow(idx, { unitPrice: Number(t) || 0 })}
-                      style={styles.paperInput}
-                    />
-                  </View>
-                </View>
-
-                <Text style={styles.subtotalText}>
-                  Subtotal: {formatRupiah(item.volume * item.unitPrice)} (
-                  {rabTotal > 0 ? (((item.volume * item.unitPrice) / rabTotal) * 100).toFixed(1) : '0.0'}%)
-                </Text>
-
-                <Text style={styles.fieldLabel}>Satuan</Text>
-                <Menu
-                  visible={unitMenuIdx === idx}
-                  onDismiss={() => setUnitMenuIdx(null)}
-                  anchor={
-                    <Pressable
-                      onPress={() => setUnitMenuIdx(idx)}
-                      style={styles.unitDropdown}
-                    >
-                      <Text style={styles.unitDropdownText}>
-                        {item.unit}
-                      </Text>
-                      <Ionicons name="chevron-down" size={16} color={Colors.textSecondary} />
-                    </Pressable>
-                  }
-                  anchorPosition="bottom"
-                >
-                  {sortedUnits.map((u) => (
-                    <Menu.Item
-                      key={u.code}
-                      title={`${u.code} — ${u.name}`}
-                      onPress={() => {
-                        handleUpdateRabRow(idx, { unit: u.code });
-                        setUnitMenuIdx(null);
-                      }}
-                    />
-                  ))}
-                </Menu>
-              </View>
-            ))}
-
-            <Pressable style={styles.outlineBtn} onPress={handleAddRabRow}>
-              <Text style={styles.outlineBtnText}>+ Tambah Item RAB</Text>
-            </Pressable>
-
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Total Estimasi RAB:</Text>
-              <Text style={styles.totalValue}>{formatRupiah(rabTotal)}</Text>
-            </View>
-
-            <Pressable
-              style={[styles.primaryBtn, submitting && styles.btnDisabled]}
-              onPress={handleSubmitRab}
-              disabled={submitting}
-            >
-              <Text style={styles.primaryBtnText}>
-                {submitting ? 'Mengirim...' : 'Kirim RAB ke Admin'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-
-        {/* Aksi: Menunggu DP */}
-        {project.status === 'awaiting_dp' && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Menunggu Pembayaran DP</Text>
-            <Text style={styles.desc}>
-              RAB telah disetujui Client. Menunggu Client mengunggah bukti transfer DP dan verifikasi dari Admin sebelum pengerjaan dimulai.
-            </Text>
-          </View>
-        )}
-
-        {/* Aksi: Laporan Progres Harian */}
-        {project.status === 'in_progress' && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Laporan Progres Harian</Text>
-            <PaperInput
-              mode="outlined"
-              label="Persentase Progres (0 - 100%)"
-              keyboardType="numeric"
-              value={progressPercent}
-              onChangeText={setProgressPercent}
-              style={styles.paperInput}
-            />
-            <PaperInput
-              mode="outlined"
-              label="Catatan Pekerjaan Hari Ini"
-              multiline
-              numberOfLines={3}
-              value={logNotes}
-              onChangeText={setLogNotes}
-              style={styles.paperInput}
-            />
-
-            <View style={styles.rowInputs}>
+            {hasSubmittedRab && (
               <Pressable
-                style={[styles.outlineBtn, { flex: 1, marginTop: 0, height: 46, justifyContent: 'center' }]}
-                onPress={handlePickLogPhotos}
+                onPress={() => router.push(`/mandor/project/rab/${project.id}`)}
+                style={styles.lihatRabBtn}
               >
-                <Text style={styles.outlineBtnText}>
-                  Foto ({logPhotos.length})
-                </Text>
+                <Text style={styles.lihatRabText}>Lihat Rincian RAB</Text>
+                <Ionicons name="chevron-forward" size={16} color={Colors.darkNavy} />
               </Pressable>
+            )}
+          </View>
+
+          {/* Aksi: Klaim Survei */}
+          {project.status === 'pending_survey' && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Survei Lapangan</Text>
+              <Text style={styles.desc}>
+                Klaim proyek ini untuk melakukan survei dan menyusun RAB bagi Client.
+              </Text>
               <Pressable
-                style={[styles.primaryBtn, { flex: 2, marginTop: 0, height: 46, justifyContent: 'center' }, submitting && styles.btnDisabled]}
-                onPress={handleSubmitLog}
+                style={[styles.primaryBtn, submitting && styles.btnDisabled]}
+                onPress={handleClaimSurvey}
                 disabled={submitting}
               >
                 <Text style={styles.primaryBtnText}>
-                  {submitting ? 'Menyimpan...' : 'Kirim Laporan'}
+                  {submitting ? 'Memproses...' : 'Klaim & Mulai Survei'}
                 </Text>
               </Pressable>
             </View>
+          )}
 
-            <View style={styles.completeDivider} />
-            <Pressable
-              style={[styles.completeBtn, submitting && styles.btnDisabled]}
-              onPress={handleMarkCompleted}
-              disabled={submitting}
-            >
-              <Text style={styles.primaryBtnText}>Tandai Proyek Selesai (100%)</Text>
-            </Pressable>
-          </View>
-        )}
+          {/* Aksi: RAB Builder */}
+          {project.status === 'negotiating' && hasSubmittedRab && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>RAB Sudah Dikirim</Text>
+              <Text style={styles.desc}>
+                RAB untuk proyek ini sudah dikirim ke Admin dan tidak dapat dikirim ulang. Menunggu review Admin & persetujuan Client.
+              </Text>
+            </View>
+          )}
 
-        {/* Pengajuan Biaya */}
-        {project.status === 'in_progress' && (
-          <View style={styles.card}>
-            <View style={styles.expenseHeader}>
-              <Text style={styles.sectionTitle}>Pengajuan Biaya</Text>
-              <Pressable onPress={() => setShowExpenseModal(true)} style={styles.expenseAddBtn}>
-                <Ionicons name="add" size={16} color="#fff" />
-                <Text style={styles.expenseAddText}>Ajukan</Text>
-              </Pressable>
-            </View>
-            <View style={styles.cashGrid}>
-              <View style={styles.cashCell}>
-                <Text style={styles.cashLabel}>Dana Masuk</Text>
-                <Text style={styles.cashValue}>{formatRupiah(danaMasuk)}</Text>
+          {project.status === 'negotiating' && !hasSubmittedRab && (
+            <View style={styles.card}>
+              <View style={styles.rabRowHeader}>
+                <Text style={styles.sectionTitle}>Penyusunan RAB</Text>
+                <Pressable onPress={handlePrefillDemoRab}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.primaryRed }}>
+                    + Isi Contoh RAB
+                  </Text>
+                </Pressable>
               </View>
-              <View style={styles.cashCell}>
-                <Text style={styles.cashLabel}>Biaya Disetujui</Text>
-                <Text style={styles.cashValue}>{formatRupiah(biayaDisetujui)}</Text>
-              </View>
-              <View style={styles.cashCell}>
-                <Text style={styles.cashLabel}>Menunggu</Text>
-                <Text style={styles.cashValue}>{formatRupiah(biayaMenunggu)}</Text>
-              </View>
-              <View style={[styles.cashCell, sisaKas < 0 && { backgroundColor: '#FEF2F2' }]}>
-                <Text style={styles.cashLabel}>Sisa Kas</Text>
-                <Text style={[styles.cashValue, sisaKas < 0 && { color: '#B91C1C' }]}>
-                  {formatRupiah(sisaKas)}
-                </Text>
-              </View>
-            </View>
-            {paguModal > 0 && (
-              <Text style={styles.cashPagu}>Pagu RAB modal: {formatRupiah(paguModal)}</Text>
-            )}
-            {expenses.length === 0 ? (
-              <Text style={styles.desc}>Belum ada pengajuan biaya untuk proyek ini.</Text>
-            ) : (
-              expenses.map((ex) => (
-                <View key={ex.id} style={styles.expenseRow}>
-                  {ex.receiptPath ? <ExpenseReceiptThumb path={ex.receiptPath} /> : null}
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.expenseTopRow}>
-                      <Text style={styles.expenseType}>
-                        {ex.expenseType === 'material'
-                          ? 'Material'
-                          : ex.expenseType === 'labor_wage'
-                            ? 'Upah'
-                            : 'Operasional'}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.expenseStatus,
-                          ex.status === 'approved' && { color: '#047857' },
-                          ex.status === 'rejected' && { color: '#B91C1C' },
-                        ]}
+              {rabItems.map((item, idx) => (
+                <View key={idx} style={styles.rabRow}>
+                  <View style={styles.rabRowHeader}>
+                    <Text style={styles.rabIndex}>Item #{idx + 1}</Text>
+                    {rabItems.length > 1 && (
+                      <Pressable onPress={() => handleRemoveRabRow(idx)}>
+                        <Ionicons name="trash-outline" size={18} color={Colors.primaryRed} />
+                      </Pressable>
+                    )}
+                  </View>
+
+                  <Text style={styles.fieldLabel}>Divisi Pekerjaan (Opsional)</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.unitChips}
+                  >
+                    {RAB_DIVISIONS.map((div) => (
+                      <Pressable
+                        key={div}
+                        onPress={() => {
+                          const clean = item.description.replace(/^\[[^\]]+\]\s*/, '');
+                          handleUpdateRabRow(idx, { description: `[${div}] ${clean}` });
+                        }}
+                        style={styles.unitChip}
                       >
-                        {ex.status === 'pending'
-                          ? 'Menunggu'
-                          : ex.status === 'approved'
-                            ? 'Disetujui'
-                            : 'Ditolak'}
+                        <Text style={styles.unitChipText}>{div}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                  <PaperInput
+                    mode="outlined"
+                    label="Uraian Pekerjaan"
+                    placeholder="Contoh: Pasangan Pondasi Batu Kali"
+                    multiline
+                    value={item.description}
+                    onChangeText={(t) => handleUpdateRabRow(idx, { description: t })}
+                    style={styles.paperInput}
+                  />
+                  <PaperInput
+                    mode="outlined"
+                    label="Spesifikasi Singkat (RKS / Mutu)"
+                    placeholder="Contoh: Campuran 1 PC : 4 PP / Mutu K-225"
+                    multiline
+                    value={item.spec ?? ''}
+                    onChangeText={(t) => handleUpdateRabRow(idx, { spec: t })}
+                    style={styles.paperInput}
+                  />
+
+                  <Text style={styles.fieldLabel}>Tipe Biaya</Text>
+                  <View style={[styles.rowInputs, { marginBottom: 10 }]}>
+                    {(['borongan', 'material', 'upah'] as const).map((ct) => {
+                      const active = (item.costType ?? 'borongan') === ct;
+                      return (
+                        <Pressable
+                          key={ct}
+                          onPress={() => handleUpdateRabRow(idx, { costType: ct })}
+                          style={[styles.unitChip, active && styles.unitChipActive, { flex: 1, alignItems: 'center' }]}
+                        >
+                          <Text style={[styles.unitChipText, active && styles.unitChipTextActive]}>
+                            {ct === 'borongan' ? 'Borongan' : ct === 'material' ? 'Material' : 'Upah'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.rowInputs}>
+                    <View style={{ flex: 1 }}>
+                      <PaperInput
+                        mode="outlined"
+                        label="Volume"
+                        placeholder="0"
+                        keyboardType="numeric"
+                        value={item.volume ? String(item.volume) : ''}
+                        onChangeText={(t) => handleUpdateRabRow(idx, { volume: Number(t) || 0 })}
+                        style={styles.paperInput}
+                      />
+                    </View>
+                    <View style={{ flex: 2 }}>
+                      <PaperInput
+                        mode="outlined"
+                        label="Harga Satuan (Rp)"
+                        placeholder="150000"
+                        keyboardType="numeric"
+                        value={item.unitPrice ? String(item.unitPrice) : ''}
+                        onChangeText={(t) => handleUpdateRabRow(idx, { unitPrice: Number(t) || 0 })}
+                        style={styles.paperInput}
+                      />
+                    </View>
+                  </View>
+
+                  <Text style={styles.subtotalText}>
+                    Subtotal: {formatRupiah(item.volume * item.unitPrice)} (
+                    {rabTotal > 0 ? (((item.volume * item.unitPrice) / rabTotal) * 100).toFixed(1) : '0.0'}%)
+                  </Text>
+
+                  <Text style={styles.fieldLabel}>Satuan</Text>
+                  <Menu
+                    visible={unitMenuIdx === idx}
+                    onDismiss={() => setUnitMenuIdx(null)}
+                    anchor={
+                      <Pressable
+                        onPress={() => setUnitMenuIdx(idx)}
+                        style={styles.unitDropdown}
+                      >
+                        <Text style={styles.unitDropdownText}>
+                          {item.unit}
+                        </Text>
+                        <Ionicons name="chevron-down" size={16} color={Colors.textSecondary} />
+                      </Pressable>
+                    }
+                    anchorPosition="bottom"
+                  >
+                    {sortedUnits.map((u) => (
+                      <Menu.Item
+                        key={u.code}
+                        title={`${u.code} — ${u.name}`}
+                        onPress={() => {
+                          handleUpdateRabRow(idx, { unit: u.code });
+                          setUnitMenuIdx(null);
+                        }}
+                      />
+                    ))}
+                  </Menu>
+                </View>
+              ))}
+
+              <Pressable style={styles.outlineBtn} onPress={handleAddRabRow}>
+                <Text style={styles.outlineBtnText}>+ Tambah Item RAB</Text>
+              </Pressable>
+
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>Total Estimasi RAB:</Text>
+                <Text style={styles.totalValue}>{formatRupiah(rabTotal)}</Text>
+              </View>
+
+              <Pressable
+                style={[styles.primaryBtn, submitting && styles.btnDisabled]}
+                onPress={handleSubmitRab}
+                disabled={submitting}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {submitting ? 'Mengirim...' : 'Kirim RAB ke Admin'}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
+          {/* Aksi: Menunggu DP */}
+          {project.status === 'awaiting_dp' && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Menunggu Pembayaran DP</Text>
+              <Text style={styles.desc}>
+                RAB telah disetujui Client. Menunggu Client mengunggah bukti transfer DP dan verifikasi dari Admin sebelum pengerjaan dimulai.
+              </Text>
+            </View>
+          )}
+
+          {/* Aksi: Laporan Progres Harian */}
+          {project.status === 'in_progress' && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Laporan Progres Harian</Text>
+              <PaperInput
+                mode="outlined"
+                label="Persentase Progres (0 - 100%)"
+                keyboardType="numeric"
+                value={progressPercent}
+                onChangeText={setProgressPercent}
+                style={styles.paperInput}
+              />
+              <PaperInput
+                mode="outlined"
+                label="Catatan Pekerjaan Hari Ini"
+                multiline
+                numberOfLines={3}
+                value={logNotes}
+                onChangeText={setLogNotes}
+                style={styles.paperInput}
+              />
+
+              <View style={styles.rowInputs}>
+                <Pressable
+                  style={[styles.outlineBtn, { flex: 1, marginTop: 0, height: 46, justifyContent: 'center' }]}
+                  onPress={handlePickLogPhotos}
+                >
+                  <Text style={styles.outlineBtnText}>
+                    Foto ({logPhotos.length})
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.primaryBtn, { flex: 2, marginTop: 0, height: 46, justifyContent: 'center' }, submitting && styles.btnDisabled]}
+                  onPress={handleSubmitLog}
+                  disabled={submitting}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {submitting ? 'Menyimpan...' : 'Kirim Laporan'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.completeDivider} />
+              <Pressable
+                style={[styles.completeBtn, submitting && styles.btnDisabled]}
+                onPress={handleMarkCompleted}
+                disabled={submitting}
+              >
+                <Text style={styles.primaryBtnText}>Tandai Proyek Selesai (100%)</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {/* Pengajuan Biaya */}
+          {project.status === 'in_progress' && (
+            <View style={styles.card}>
+              <View style={styles.expenseHeader}>
+                <Text style={styles.sectionTitle}>Pengajuan Biaya</Text>
+                <Pressable onPress={() => setShowExpenseModal(true)} style={styles.expenseAddBtn}>
+                  <Ionicons name="add" size={16} color="#fff" />
+                  <Text style={styles.expenseAddText}>Ajukan</Text>
+                </Pressable>
+              </View>
+              <View style={styles.cashGrid}>
+                <View style={styles.cashCell}>
+                  <Text style={styles.cashLabel}>Dana Masuk</Text>
+                  <Text style={styles.cashValue}>{formatRupiah(danaMasuk)}</Text>
+                </View>
+                <View style={styles.cashCell}>
+                  <Text style={styles.cashLabel}>Biaya Disetujui</Text>
+                  <Text style={styles.cashValue}>{formatRupiah(biayaDisetujui)}</Text>
+                </View>
+                <View style={styles.cashCell}>
+                  <Text style={styles.cashLabel}>Menunggu</Text>
+                  <Text style={styles.cashValue}>{formatRupiah(biayaMenunggu)}</Text>
+                </View>
+                <View style={[styles.cashCell, sisaKas < 0 && { backgroundColor: '#FEF2F2' }]}>
+                  <Text style={styles.cashLabel}>Sisa Kas</Text>
+                  <Text style={[styles.cashValue, sisaKas < 0 && { color: '#B91C1C' }]}>
+                    {formatRupiah(sisaKas)}
+                  </Text>
+                </View>
+              </View>
+              {paguModal > 0 && (
+                <Text style={styles.cashPagu}>Pagu RAB modal: {formatRupiah(paguModal)}</Text>
+              )}
+              {expenses.length === 0 ? (
+                <Text style={styles.desc}>Belum ada pengajuan biaya untuk proyek ini.</Text>
+              ) : (
+                expenses.map((ex) => (
+                  <View key={ex.id} style={styles.expenseRow}>
+                    {ex.receiptPath ? <ExpenseReceiptThumb path={ex.receiptPath} /> : null}
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.expenseTopRow}>
+                        <Text style={styles.expenseType}>
+                          {ex.expenseType === 'material'
+                            ? 'Material'
+                            : ex.expenseType === 'labor_wage'
+                              ? 'Upah'
+                              : 'Operasional'}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.expenseStatus,
+                            ex.status === 'approved' && { color: '#047857' },
+                            ex.status === 'rejected' && { color: '#B91C1C' },
+                          ]}
+                        >
+                          {ex.status === 'pending'
+                            ? 'Menunggu'
+                            : ex.status === 'approved'
+                              ? 'Disetujui'
+                              : 'Ditolak'}
+                        </Text>
+                      </View>
+                      <Text style={styles.expenseDesc} numberOfLines={2}>{ex.description}</Text>
+                      <Text style={styles.expenseAmount}>
+                        Rp {Math.round(ex.amount).toLocaleString('id-ID')}
                       </Text>
                     </View>
-                    <Text style={styles.expenseDesc} numberOfLines={2}>{ex.description}</Text>
-                    <Text style={styles.expenseAmount}>
-                      Rp {Math.round(ex.amount).toLocaleString('id-ID')}
-                    </Text>
                   </View>
-                </View>
-              ))
-            )}
-          </View>
-        )}
+                ))
+              )}
+            </View>
+          )}
 
-        {/* Diskusi dengan Client */}
-        <Pressable
-          onPress={() => router.push(`/chat/${project.id}`)}
-          style={[styles.card, styles.chatLink]}
-        >
-          <View style={styles.chatLinkIcon}>
-            <Ionicons name="chatbubbles-outline" size={20} color={Colors.primaryRed} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.sectionTitle}>Diskusi Proyek</Text>
-            <Text style={styles.desc}>Chat langsung dengan client terkait proyek ini</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
-        </Pressable>
+          {/* Diskusi dengan Client */}
+          <Pressable
+            onPress={() => router.push(`/chat/${project.id}`)}
+            style={[styles.card, styles.chatLink]}
+          >
+            <View style={styles.chatLinkIcon}>
+              <Ionicons name="chatbubbles-outline" size={20} color={Colors.primaryRed} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionTitle}>Diskusi Proyek</Text>
+              <Text style={styles.desc}>Chat langsung dengan client terkait proyek ini</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
+          </Pressable>
 
-        {/* Riwayat Laporan Harian */}
-        <ProjectLogTimeline projectId={project.id} />
-      </ScrollView>
+          {/* Riwayat Laporan Harian */}
+          <ProjectLogTimeline projectId={project.id} />
+        </ScrollView>
+      )}
 
-      <ExpenseRequestModal
-        projectId={project.id}
-        visible={showExpenseModal}
-        onClose={() => setShowExpenseModal(false)}
-        onSubmitted={() => {
-          Alert.alert('Terkirim', 'Pengajuan biaya dikirim ke admin untuk disetujui.');
-          loadData();
-        }}
-      />
+      {project && (
+        <ExpenseRequestModal
+          projectId={project.id}
+          visible={showExpenseModal}
+          onClose={() => setShowExpenseModal(false)}
+          onSubmitted={() => {
+            Alert.alert('Terkirim', 'Pengajuan biaya dikirim ke admin untuk disetujui.');
+            loadData();
+          }}
+        />
+      )}
 
       <Modal visible={showRabModal} animationType="slide" onRequestClose={() => setShowRabModal(false)}>
         <View style={styles.container}>
           <GradientHeader
             title="Rincian RAB Proyek"
-            subtitle={project.title}
+            subtitle={project?.title ?? ''}
             leading={
               <Pressable onPress={() => setShowRabModal(false)} style={styles.backBtn}>
                 <Ionicons name="chevron-back" size={24} color="#fff" />

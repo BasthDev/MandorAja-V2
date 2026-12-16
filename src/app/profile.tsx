@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +16,7 @@ import { updateProfile, uploadAvatar, getAvatarDisplayUrl } from '../lib/api';
 import { normalizeIndonesianPhone } from '../lib/utils';
 import { useAuth } from '../lib/auth';
 import GradientHeader from '../components/GradientHeader';
+import FadeImage from '../components/FadeImage';
 import PressableButton from '../components/PressableButton';
 
 export default function ProfileScreen() {
@@ -131,7 +131,7 @@ export default function ProfileScreen() {
         <View style={styles.avatarWrap}>
           <Pressable onPress={pickAvatar} style={styles.avatarPress}>
             {avatarUri ? (
-              <Image source={{ uri: avatarUri }} style={styles.bigAvatar} />
+              <FadeImage uri={avatarUri} style={styles.bigAvatar} />
             ) : (
               <View style={styles.bigAvatar}>
                 <Text style={styles.bigAvatarText}>{displayName.charAt(0).toUpperCase()}</Text>

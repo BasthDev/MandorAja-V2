@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../lib/theme';
 import { getAvatarDisplayUrl } from '../lib/api';
 import FadeSlideIn from './FadeSlideIn';
+import FadeImage from './FadeImage';
 
 interface Props {
   title: string;
@@ -63,7 +64,10 @@ export default function GradientHeader({
                 <>
                   <Pressable onPress={() => router.push('/profile')}>
                     {photoUri ? (
-                      <Image source={{ uri: photoUri }} style={styles.avatar} />
+                      <FadeImage
+                        uri={photoUri}
+                        style={styles.avatar}
+                      />
                     ) : (
                       <View style={styles.avatar}>
                         <Text style={styles.avatarText}>{avatarText}</Text>

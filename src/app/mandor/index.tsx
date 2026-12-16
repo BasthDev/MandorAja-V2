@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../lib/theme';
 import type { Project } from '../../lib/types';
@@ -21,7 +21,7 @@ import FadeSlideIn from '../../components/FadeSlideIn';
 import ConfirmDialog from '../../components/ConfirmDialog';
 
 export default function MandorHomeScreen() {
-  const { signOut: authSignOut, profile } = useAuth();
+  const { signOut: authSignOut, profile, refreshProfile } = useAuth();
   const [projects, setProjects] = React.useState<Project[] | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
   const [userName, setUserName] = React.useState('Mandor Lapangan');
@@ -52,6 +52,12 @@ export default function MandorHomeScreen() {
       mounted = false;
     };
   }, []);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      refreshProfile();
+    }, [refreshProfile]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -140,7 +146,12 @@ export default function MandorHomeScreen() {
           renderItem={({ item }) => (
             <ProjectCard
               project={item}
-              onPress={() => router.push(`/mandor/project/${item.id}`)}
+              onPress={() =>
+                router.push({
+                  pathname: '/mandor/project/[id]',
+                  params: { id: item.id, data: JSON.stringify(item) },
+                })
+              }
             />
           )}
         />

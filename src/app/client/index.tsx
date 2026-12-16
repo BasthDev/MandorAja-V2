@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect , router } from 'expo-router';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import {
   ActivityIndicator,
@@ -9,7 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../lib/theme';
 import type { Project } from '../../lib/types';
@@ -23,7 +24,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import CreateProjectSheet from '../../components/CreateProjectSheet';
 
 export default function ClientHomeScreen() {
-  const { signOut: authSignOut, profile } = useAuth();
+  const { signOut: authSignOut, profile, refreshProfile } = useAuth();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [userName, setUserName] = useState('Pengguna MandorAja');
@@ -55,6 +56,12 @@ export default function ClientHomeScreen() {
       mounted = false;
     };
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile();
+    }, [refreshProfile]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);

@@ -8,6 +8,7 @@ import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { MD3LightTheme, PaperProvider } from 'react-native-paper';
 import { AuthProvider, useAuth } from '../lib/auth';
 import SplashScreenView from '../components/SplashScreen';
+import PopupHost from '../components/Popup';
 import { Colors } from '../lib/theme';
 
 const paperTheme = {
@@ -75,6 +76,7 @@ function RootLayout() {
         <BottomSheetModalProvider>
           <AuthProvider>
             <RootNavigator />
+            <PopupHost />
           </AuthProvider>
         </BottomSheetModalProvider>
       </PaperProvider>

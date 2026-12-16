@@ -22,6 +22,8 @@ import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
 import ExpenseRequestModal from '../../../components/ExpenseRequestModal';
 import ExpenseReceiptThumb from '../../../components/ExpenseReceiptThumb';
+import ConfirmDialog from '../../../components/ConfirmDialog';
+import { showPopup } from '../../../components/Popup';
 import { Colors } from '../../../lib/theme';
 import {
   PROJECT_STATUS_LABEL,
@@ -75,13 +77,33 @@ export default function MandorProjectDetailScreen() {
   useFocusEffect(
     React.useCallback(() => {
       if (!id) return;
-      fetchUnreadChatCount(id).then(setUnreadChat).catch(() => {});
+      const refresh = () =>
+        fetchUnreadChatCount(id).then(setUnreadChat).catch(() => {});
+      refresh();
+      // Badge realtime: update saat ada pesan masuk / status seen berubah
+      const channel = supabase
+        .channel(`unread-chat:${id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'chat_messages',
+            filter: `project_id=eq.${id}`,
+          },
+          () => refresh(),
+        )
+        .subscribe();
+      return () => {
+        void supabase.removeChannel(channel);
+      };
     }, [id]),
   );
 
   // RAB Builder state
   const [units, setUnits] = React.useState<UnitOption[]>([]);
   const [hasSubmittedRab, setHasSubmittedRab] = React.useState(false);
+  const [rabRevisionNotes, setRabRevisionNotes] = React.useState<string | null>(null);
   const [submittedRabItems, setSubmittedRabItems] = React.useState<
     { description: string; spec?: string | null; volume: number; unit: string; total_price: number }[]
   >([]);
@@ -125,7 +147,7 @@ export default function MandorProjectDetailScreen() {
       setExpenses(await fetchProjectExpenses(id));
       setPayments(await fetchProjectPayments(id));
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Gagal memuat proyek');
+      showPopup({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Gagal memuat proyek' });
     } finally {
       setLoading(false);
     }
@@ -151,7 +173,7 @@ export default function MandorProjectDetailScreen() {
           fetchUnits(),
           supabase
             .from('quotations')
-            .select('id, items')
+            .select('id, items, status, revision_notes')
             .eq('project_id', id)
             .order('version', { ascending: false })
             .limit(1)
@@ -164,13 +186,30 @@ export default function MandorProjectDetailScreen() {
         setExpenses(expList);
         setPayments(payList);
         setHasSubmittedRab(Boolean(existingQ.data));
+        const isRevision = existingQ.data?.status === 'revision_requested';
+        setRabRevisionNotes(
+          isRevision ? (((existingQ.data?.revision_notes as string | null) ?? '')) : null,
+        );
         if (existingQ.data && Array.isArray(existingQ.data.items)) {
           setSubmittedRabItems(existingQ.data.items);
+          // Mode revisi: isi builder dengan item RAB sebelumnya agar mudah diedit
+          if (isRevision) {
+            const mapped = (existingQ.data.items as Record<string, unknown>[]).map((it) => ({
+              division: (it.division as string) ?? undefined,
+              description: (it.description as string) ?? '',
+              spec: (it.spec as string) ?? '',
+              costType: ((it.cost_type as string) ?? 'borongan') as 'borongan' | 'material' | 'upah',
+              volume: Number(it.volume ?? 0),
+              unit: (it.unit as string) ?? 'm2',
+              unitPrice: Number(it.unit_price ?? 0),
+            }));
+            if (mapped.length > 0) setRabItems(mapped);
+          }
         }
       } catch (e) {
         if (active) {
           setLoadFailed(true);
-          Alert.alert('Error', e instanceof Error ? e.message : 'Gagal memuat proyek');
+          showPopup({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Gagal memuat proyek' });
         }
       } finally {
         if (active) setLoading(false);
@@ -186,10 +225,10 @@ export default function MandorProjectDetailScreen() {
     setSubmitting(true);
     try {
       await claimProjectForSurvey(project.id);
-      Alert.alert('Berhasil', 'Proyek berhasil diklaim untuk survei & penyusunan RAB.');
+      showPopup({ type: 'success', title: 'Berhasil', message: 'Proyek berhasil diklaim untuk survei & penyusunan RAB.' });
       await loadData();
     } catch (e) {
-      Alert.alert('Gagal', e instanceof Error ? e.message : 'Terjadi kesalahan');
+      showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Terjadi kesalahan' });
     } finally {
       setSubmitting(false);
     }
@@ -252,17 +291,17 @@ export default function MandorProjectDetailScreen() {
     if (!project) return;
     const valid = rabItems.filter((r) => r.description.trim() && r.volume > 0 && r.unitPrice > 0);
     if (valid.length === 0) {
-      Alert.alert('Validasi', 'Isi minimal satu item RAB dengan lengkap.');
+      showPopup({ type: 'info', title: 'Validasi', message: 'Isi minimal satu item RAB dengan lengkap.' });
       return;
     }
     setSubmitting(true);
     try {
       await submitProjectRab(project.id, valid);
       setHasSubmittedRab(true);
-      Alert.alert('RAB Terkirim', 'RAB berhasil dikirim ke Admin untuk direview & penetapan harga jasa.');
+      showPopup({ type: 'success', title: 'RAB Terkirim', message: 'RAB berhasil dikirim ke Admin untuk direview & penetapan harga jasa.' });
       await loadData();
     } catch (e) {
-      Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal mengirim RAB');
+      showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal mengirim RAB' });
     } finally {
       setSubmitting(false);
     }
@@ -275,7 +314,7 @@ export default function MandorProjectDetailScreen() {
         onPress: async () => {
           const perm = await ImagePicker.requestCameraPermissionsAsync();
           if (!perm.granted) {
-            Alert.alert('Izin Diperlukan', 'Izin kamera diperlukan untuk mengambil foto.');
+            showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan untuk mengambil foto.' });
             return;
           }
           const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
@@ -305,7 +344,7 @@ export default function MandorProjectDetailScreen() {
     if (!project) return;
     const pct = Math.min(100, Math.max(0, Number(progressPercent) || 0));
     if (logNotes.trim().length < 3) {
-      Alert.alert('Validasi', 'Catatan progres lapangan minimal 3 karakter.');
+      showPopup({ type: 'info', title: 'Validasi', message: 'Catatan progres lapangan minimal 3 karakter.' });
       return;
     }
     setSubmitting(true);
@@ -318,53 +357,45 @@ export default function MandorProjectDetailScreen() {
       });
       setLogNotes('');
       setLogPhotos([]);
-      Alert.alert('Terkirim', 'Laporan progres harian berhasil disimpan.');
+      showPopup({ type: 'success', title: 'Terkirim', message: 'Laporan progres harian berhasil disimpan.' });
       await loadData();
     } catch (e) {
-      Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal menyimpan laporan');
+      showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal menyimpan laporan' });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleMarkCompleted = async () => {
+  const [showCompleteConfirm, setShowCompleteConfirm] = React.useState(false);
+
+  const handleMarkCompleted = () => {
     if (!project) return;
-    const pendingCount = expenses.filter((e) => e.status === 'pending').length;
-    const warnText =
-      pendingCount > 0
-        ? `\n\n⚠️ Masih ada ${pendingCount} pengajuan biaya menunggu approval admin.`
-        : '';
-    Alert.alert(
-      'Selesaikan Proyek?',
-      `Proyek akan ditandai selesai dan masa garansi dimulai.${warnText}`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Selesaikan',
-          onPress: async () => {
-            setSubmitting(true);
-            try {
-              // Insert log 100% dulu — trigger project_logs mewajibkan status in_progress
-              try {
-                await submitDailyLog({
-                  projectId: project.id,
-                  notes: 'Proyek ditandai selesai. Pekerjaan 100% rampung.',
-                  progressPercent: 100,
-                  photoUris: [],
-                });
-              } catch (logErr) {
-                console.warn('Auto log gagal:', logErr);
-              }
-              await updateProjectStatus(project.id, 'completed');
-              await loadData();
-            } catch (e) {
-              Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal menyelesaikan proyek');
-            } finally {
-              setSubmitting(false);
-            }
-          },
-        },
-      ]);
+    setShowCompleteConfirm(true);
+  };
+
+  const confirmMarkCompleted = async () => {
+    if (!project) return;
+    setShowCompleteConfirm(false);
+    setSubmitting(true);
+    try {
+      // Insert log 100% dulu — trigger project_logs mewajibkan status in_progress
+      try {
+        await submitDailyLog({
+          projectId: project.id,
+          notes: 'Proyek ditandai selesai. Pekerjaan 100% rampung.',
+          progressPercent: 100,
+          photoUris: [],
+        });
+      } catch (logErr) {
+        console.warn('Auto log gagal:', logErr);
+      }
+      await updateProjectStatus(project.id, 'completed');
+      await loadData();
+    } catch (e) {
+      showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal menyelesaikan proyek' });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const rabTotal = rabItems.reduce((sum, r) => sum + r.volume * r.unitPrice, 0);
@@ -565,7 +596,7 @@ export default function MandorProjectDetailScreen() {
           )}
 
           {/* Aksi: RAB Builder */}
-          {project.status === 'negotiating' && hasSubmittedRab && (
+          {project.status === 'negotiating' && hasSubmittedRab && rabRevisionNotes === null && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>RAB Sudah Dikirim</Text>
               <Text style={styles.desc}>
@@ -574,10 +605,23 @@ export default function MandorProjectDetailScreen() {
             </View>
           )}
 
-          {project.status === 'negotiating' && !hasSubmittedRab && (
+          {project.status === 'negotiating' && (!hasSubmittedRab || rabRevisionNotes !== null) && (
             <View style={styles.card}>
+              {rabRevisionNotes !== null && (
+                <View style={styles.revisionNotice}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={18} color="#B45309" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.revisionNoticeTitle}>Client Meminta Revisi RAB</Text>
+                    <Text style={styles.revisionNoticeText}>
+                      {rabRevisionNotes || 'Tidak ada catatan revisi.'}
+                    </Text>
+                  </View>
+                </View>
+              )}
               <View style={styles.rabRowHeader}>
-                <Text style={styles.sectionTitle}>Penyusunan RAB</Text>
+                <Text style={styles.sectionTitle}>
+                  {rabRevisionNotes !== null ? 'Revisi RAB (Versi Baru)' : 'Penyusunan RAB'}
+                </Text>
                 <Pressable onPress={handlePrefillDemoRab}>
                   <Text style={{ fontSize: 12, fontWeight: '700', color: Colors.primaryRed }}>
                     + Isi Contoh RAB
@@ -727,7 +771,11 @@ export default function MandorProjectDetailScreen() {
                 disabled={submitting}
               >
                 <Text style={styles.primaryBtnText}>
-                  {submitting ? 'Mengirim...' : 'Kirim RAB ke Admin'}
+                  {submitting
+                    ? 'Mengirim...'
+                    : rabRevisionNotes !== null
+                      ? 'Kirim Revisi RAB ke Admin'
+                      : 'Kirim RAB ke Admin'}
                 </Text>
               </Pressable>
             </View>
@@ -903,11 +951,24 @@ export default function MandorProjectDetailScreen() {
           visible={showExpenseModal}
           onClose={() => setShowExpenseModal(false)}
           onSubmitted={() => {
-            Alert.alert('Terkirim', 'Pengajuan biaya dikirim ke admin untuk disetujui.');
+            showPopup({ type: 'success', title: 'Terkirim', message: 'Pengajuan biaya dikirim ke admin untuk disetujui.' });
             loadData();
           }}
         />
       )}
+
+      <ConfirmDialog
+        visible={showCompleteConfirm}
+        title="Selesaikan Proyek?"
+        message={`Proyek akan ditandai selesai dan masa garansi dimulai.${
+          expenses.filter((e) => e.status === 'pending').length > 0
+            ? `\n\nMasih ada ${expenses.filter((e) => e.status === 'pending').length} pengajuan biaya menunggu approval admin.`
+            : ''
+        }`}
+        confirmText="Selesaikan"
+        onConfirm={confirmMarkCompleted}
+        onCancel={() => setShowCompleteConfirm(false)}
+      />
 
       <Modal visible={showRabModal} animationType="slide" onRequestClose={() => setShowRabModal(false)}>
         <View style={styles.container}>
@@ -1159,6 +1220,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  revisionNotice: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'flex-start',
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  revisionNoticeTitle: { fontSize: 13, fontWeight: '700', color: '#B45309' },
+  revisionNoticeText: { fontSize: 12, color: '#92400E', marginTop: 2, lineHeight: 17 },
   headerChatBtn: {
     width: 40,
     height: 40,

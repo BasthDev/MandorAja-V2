@@ -26,9 +26,11 @@ import {
   type ApprovedQuotation,
   type ProjectPayment,
 } from '../../../lib/api';
+import { supabase } from '../../../lib/supabase';
 import GradientHeader from '../../../components/GradientHeader';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
+import { showPopup } from '../../../components/Popup';
 
 export default function ProjectDetailScreen() {
   const params = useLocalSearchParams<{ id: string; data?: string }>();
@@ -49,7 +51,26 @@ export default function ProjectDetailScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!projectId) return;
-      fetchUnreadChatCount(projectId).then(setUnreadChat).catch(() => {});
+      const refresh = () =>
+        fetchUnreadChatCount(projectId).then(setUnreadChat).catch(() => {});
+      refresh();
+      // Badge realtime: update saat ada pesan masuk / status seen berubah
+      const channel = supabase
+        .channel(`unread-chat:${projectId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'chat_messages',
+            filter: `project_id=eq.${projectId}`,
+          },
+          () => refresh(),
+        )
+        .subscribe();
+      return () => {
+        void supabase.removeChannel(channel);
+      };
     }, [projectId]),
   );
 
@@ -121,7 +142,7 @@ export default function ProjectDetailScreen() {
           onPress: async () => {
             const perm = await ImagePicker.requestCameraPermissionsAsync();
             if (!perm.granted) {
-              Alert.alert('Izin Diperlukan', 'Izin kamera diperlukan.');
+              showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
               resolve(null);
               return;
             }
@@ -149,10 +170,10 @@ export default function ProjectDetailScreen() {
     setUploadingPaymentId(pay.id);
     try {
       await submitPaymentProof({ payment: pay, imageUri: uri });
-      Alert.alert('Terkirim', 'Bukti transfer berhasil diunggah. Menunggu verifikasi admin.');
+      showPopup({ type: 'success', title: 'Terkirim', message: 'Bukti transfer berhasil diunggah. Menunggu verifikasi admin.' });
       loadPayments();
     } catch (e) {
-      Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal mengunggah bukti transfer');
+      showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal mengunggah bukti transfer' });
     } finally {
       setUploadingPaymentId(null);
     }

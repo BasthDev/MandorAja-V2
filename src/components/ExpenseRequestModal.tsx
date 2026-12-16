@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from './GradientHeader';
+import { showPopup } from './Popup';
 import { Colors } from '../lib/theme';
 import { submitProjectExpense } from '../lib/api';
 
@@ -54,7 +55,7 @@ export default function ExpenseRequestModal({
         onPress: async () => {
           const perm = await ImagePicker.requestCameraPermissionsAsync();
           if (!perm.granted) {
-            Alert.alert('Izin Diperlukan', 'Izin kamera diperlukan.');
+            showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
             return;
           }
           const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
@@ -78,11 +79,11 @@ export default function ExpenseRequestModal({
   const handleSubmit = async () => {
     const amt = Number(amount);
     if (desc.trim().length < 3) {
-      Alert.alert('Validasi', 'Deskripsi biaya minimal 3 karakter.');
+      showPopup({ type: 'info', title: 'Validasi', message: 'Deskripsi biaya minimal 3 karakter.' });
       return;
     }
     if (!amt || amt <= 0) {
-      Alert.alert('Validasi', 'Nominal biaya harus lebih dari 0.');
+      showPopup({ type: 'info', title: 'Validasi', message: 'Nominal biaya harus lebih dari 0.' });
       return;
     }
     setSubmitting(true);
@@ -98,7 +99,7 @@ export default function ExpenseRequestModal({
       onSubmitted();
       onClose();
     } catch (e) {
-      Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal mengajukan biaya');
+      showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal mengajukan biaya' });
     } finally {
       setSubmitting(false);
     }

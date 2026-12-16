@@ -1,8 +1,6 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,9 +8,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {
+  BottomSheetBackdrop,
+  BottomSheetModal,
+  BottomSheetScrollView,
+} from '@gorhom/bottom-sheet';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import GradientHeader from '../../../../components/GradientHeader';
+import { showPopup } from '../../../../components/Popup';
 import { Colors } from '../../../../lib/theme';
 import { supabase } from '../../../../lib/supabase';
 import {
@@ -50,9 +54,10 @@ export default function ClientRabDetailScreen() {
   const [quotation, setQuotation] = React.useState<QuotationView | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [approving, setApproving] = React.useState(false);
-  const [showRevision, setShowRevision] = React.useState(false);
   const [revisionNotes, setRevisionNotes] = React.useState('');
   const [revising, setRevising] = React.useState(false);
+  const revisionSheetRef = React.useRef<BottomSheetModal>(null);
+  const revisionSnapPoints = React.useMemo(() => ['55%'], []);
 
   React.useEffect(() => {
     if (!id) return;
@@ -100,20 +105,26 @@ export default function ClientRabDetailScreen() {
     }
   };
 
+  const openRevisionSheet = () => {
+    setRevisionNotes('');
+    revisionSheetRef.current?.present();
+  };
+
   const handleRevision = async () => {
     if (!quotation) return;
     const notes = revisionNotes.trim();
     if (notes.length < 3) {
-      Alert.alert('Validasi', 'Tuliskan alasan revisi minimal 3 karakter.');
+      showPopup({ type: 'info', title: 'Validasi', message: 'Tuliskan alasan revisi minimal 3 karakter.' });
       return;
     }
     setRevising(true);
     try {
       await requestRabRevision(quotation.id, notes);
-      setShowRevision(false);
+      revisionSheetRef.current?.dismiss();
+      showPopup({ type: 'success', title: 'Terkirim', message: 'Permintaan revisi RAB berhasil dikirim.' });
       router.back();
     } catch (e) {
-      Alert.alert('Gagal', e instanceof Error ? e.message : 'Gagal mengirim permintaan revisi');
+      showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal mengirim permintaan revisi' });
     } finally {
       setRevising(false);
     }
@@ -214,7 +225,7 @@ export default function ClientRabDetailScreen() {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setShowRevision(true)}
+                onPress={() => openRevisionSheet()}
                 style={styles.revisionBtn}
               >
                 <Text style={styles.revisionBtnText}>Minta Revisi RAB</Text>
@@ -230,7 +241,7 @@ export default function ClientRabDetailScreen() {
                 </Text>
               </View>
               <Pressable
-                onPress={() => setShowRevision(true)}
+                onPress={() => openRevisionSheet()}
                 style={styles.revisionBtn}
               >
                 <Text style={styles.revisionBtnText}>Minta Revisi RAB</Text>
@@ -240,38 +251,45 @@ export default function ClientRabDetailScreen() {
         </ScrollView>
       )}
 
-      <Modal visible={showRevision} transparent animationType="fade" onRequestClose={() => setShowRevision(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Minta Revisi RAB</Text>
-            <Text style={styles.modalDesc}>
-              Jelaskan bagian yang ingin diubah (item, harga, spesifikasi). Mandor akan
-              membuat penawaran versi baru untuk direview admin.
-            </Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Contoh: harga material bata terlalu tinggi, minta penyesuaian..."
-              placeholderTextColor={Colors.textMuted}
-              multiline
-              numberOfLines={4}
-              value={revisionNotes}
-              onChangeText={setRevisionNotes}
-            />
-            <View style={styles.modalActions}>
-              <Pressable onPress={() => setShowRevision(false)} style={styles.modalCancel}>
-                <Text style={styles.modalCancelText}>Batal</Text>
-              </Pressable>
-              <Pressable
-                disabled={revising}
-                onPress={handleRevision}
-                style={[styles.modalSubmit, revising && { opacity: 0.6 }]}
-              >
-                <Text style={styles.modalSubmitText}>{revising ? 'Mengirim...' : 'Kirim'}</Text>
-              </Pressable>
-            </View>
+      <BottomSheetModal
+        ref={revisionSheetRef}
+        snapPoints={revisionSnapPoints}
+        enablePanDownToClose
+        backdropComponent={(props) => (
+          <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} />
+        )}
+        backgroundStyle={{ borderRadius: 24 }}
+        handleIndicatorStyle={{ backgroundColor: Colors.borderLight, width: 40 }}
+      >
+        <BottomSheetScrollView contentContainerStyle={styles.sheetContent}>
+          <Text style={styles.modalTitle}>Minta Revisi RAB</Text>
+          <Text style={styles.modalDesc}>
+            Jelaskan bagian yang ingin diubah (item, harga, spesifikasi). Mandor akan
+            membuat penawaran versi baru untuk direview admin.
+          </Text>
+          <TextInput
+            style={styles.modalInput}
+            placeholder="Contoh: harga material bata terlalu tinggi, minta penyesuaian..."
+            placeholderTextColor={Colors.textMuted}
+            multiline
+            numberOfLines={4}
+            value={revisionNotes}
+            onChangeText={setRevisionNotes}
+          />
+          <View style={styles.modalActions}>
+            <Pressable onPress={() => revisionSheetRef.current?.dismiss()} style={styles.modalCancel}>
+              <Text style={styles.modalCancelText}>Batal</Text>
+            </Pressable>
+            <Pressable
+              disabled={revising}
+              onPress={handleRevision}
+              style={[styles.modalSubmit, revising && { opacity: 0.6 }]}
+            >
+              <Text style={styles.modalSubmitText}>{revising ? 'Mengirim...' : 'Kirim'}</Text>
+            </Pressable>
           </View>
-        </View>
-      </Modal>
+        </BottomSheetScrollView>
+      </BottomSheetModal>
     </View>
   );
 }
@@ -364,17 +382,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   revisionText: { flex: 1, fontSize: 12, color: '#92400E', lineHeight: 17 },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.5)',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  modalCard: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 20,
-  },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 24 },
   modalTitle: { fontSize: 16, fontWeight: '800', color: Colors.darkNavy },
   modalDesc: { fontSize: 12, color: Colors.textSecondary, marginTop: 6, lineHeight: 17 },
   modalInput: {

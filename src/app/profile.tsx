@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { TextInput as PaperTextInput } from 'react-native-paper';
@@ -114,7 +115,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <LinearGradient colors={Colors.bgGradient} style={styles.container}>
       <GradientHeader
         title="Profil"
         subtitle={displayName}
@@ -217,7 +218,7 @@ export default function ProfileScreen() {
           <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
         </Pressable>
       </ScrollView>
-    </View>
+    </LinearGradient>
   );
 }
 

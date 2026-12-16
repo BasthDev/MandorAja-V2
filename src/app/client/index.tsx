@@ -83,7 +83,7 @@ export default function ClientHomeScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <LinearGradient colors={Colors.bgGradient} style={styles.container}>
       <GradientHeader
         title={userName}
         subtitle="Pantau progres & penawaran RAB Anda"
@@ -158,7 +158,7 @@ export default function ClientHomeScreen() {
         }}
         onCancel={() => setShowLogoutConfirm(false)}
       />
-    </View>
+    </LinearGradient>
   );
 }
 

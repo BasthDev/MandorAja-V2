@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { TextInput as PaperTextInput } from 'react-native-paper';
 import { Colors } from '../lib/theme';
@@ -64,7 +65,7 @@ export default function ChangePasswordScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <LinearGradient colors={Colors.bgGradient} style={styles.container}>
       <GradientHeader
         title="Ganti Password"
         subtitle="Verifikasi password lama Anda"
@@ -100,7 +101,7 @@ export default function ChangePasswordScreen() {
           )}
         </PressableButton>
       </ScrollView>
-    </View>
+    </LinearGradient>
   );
 }
 

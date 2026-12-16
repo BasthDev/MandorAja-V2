@@ -19,6 +19,7 @@ import GradientHeader from '../../components/GradientHeader';
 import ProjectCard from '../../components/ProjectCard';
 import FadeSlideIn from '../../components/FadeSlideIn';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { LinearGradient } from 'expo-linear-gradient';
 
 export default function MandorHomeScreen() {
   const { signOut: authSignOut, profile, refreshProfile } = useAuth();
@@ -78,7 +79,10 @@ export default function MandorHomeScreen() {
   }, [projects, filter]);
 
   return (
-    <View style={styles.container}>
+    <LinearGradient
+      colors={Colors.bgGradient}
+      style={styles.container}
+    >
       <GradientHeader
         title={userName}
         subtitle="Daftar survei & proyek berjalan (Mandor)"
@@ -169,7 +173,7 @@ export default function MandorHomeScreen() {
         }}
         onCancel={() => setShowLogoutConfirm(false)}
       />
-    </View>
+    </LinearGradient>
   );
 }
 

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import GradientHeader from '../../../../components/GradientHeader';
 import { Colors } from '../../../../lib/theme';
@@ -50,7 +50,10 @@ export default function MandorRabDetailScreen() {
   }, [id]);
 
   return (
-    <View style={styles.container}>
+    <LinearGradient
+      colors={Colors.bgGradient}
+      style={styles.container}
+    >
       <GradientHeader
         title="Rincian RAB Proyek"
         subtitle="Daftar item pekerjaan & material"
@@ -61,11 +64,7 @@ export default function MandorRabDetailScreen() {
         }
       />
 
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Colors.primaryRed} />
-        </View>
-      ) : (
+      {!loading && (
         <ScrollView contentContainerStyle={styles.content}>
           {items.length === 0 ? (
             <View style={styles.card}>
@@ -121,7 +120,7 @@ export default function MandorRabDetailScreen() {
           )}
         </ScrollView>
       )}
-    </View>
+    </LinearGradient>
   );
 }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Alert,
   Image,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -10,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Menu, TextInput as PaperInput } from 'react-native-paper';
@@ -361,7 +363,10 @@ export default function MandorProjectDetailScreen() {
   const paguModal = submittedRabItems.reduce((s, i) => s + Number(i.total_price || 0), 0);
 
   return (
-    <View style={styles.container}>
+    <LinearGradient
+      colors={Colors.bgGradient}
+      style={styles.container}
+    >
       <GradientHeader
         title={project?.title ?? 'Detail Proyek'}
         subtitle={project ? PROJECT_STATUS_LABEL[project.status] : 'Memuat data...'}
@@ -388,9 +393,32 @@ export default function MandorProjectDetailScreen() {
             </View>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Koordinat</Text>
-              <Text style={styles.infoValue}>
-                {project.latitude.toFixed(5)}, {project.longitude.toFixed(5)}
-              </Text>
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={[styles.infoValue, { flex: 0 }]}>
+                  {project.latitude.toFixed(5)}, {project.longitude.toFixed(5)}
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    Linking.openURL(
+                      `https://www.google.com/maps/search/?api=1&query=${project.latitude},${project.longitude}`,
+                    )
+                  }
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 8,
+                    backgroundColor: Colors.primaryRed,
+                  }}
+                >
+                  <Ionicons name="map-outline" size={14} color="#fff" />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#fff' }}>
+                    Lihat di Map
+                  </Text>
+                </Pressable>
+              </View>
             </View>
 
             <View style={styles.divider} />
@@ -822,7 +850,7 @@ export default function MandorProjectDetailScreen() {
         visible={viewerIndex !== null}
         onClose={() => setViewerIndex(null)}
       />
-    </View>
+    </LinearGradient >
   );
 }
 

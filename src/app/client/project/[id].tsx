@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Colors } from '../../../lib/theme';
@@ -158,7 +159,7 @@ export default function ProjectDetailScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <LinearGradient colors={Colors.bgGradient} style={styles.container}>
       <GradientHeader
         title={p.title}
         subtitle={subtitle}
@@ -327,7 +328,7 @@ export default function ProjectDetailScreen() {
         visible={proofViewer !== null}
         onClose={() => setProofViewer(null)}
       />
-    </View>
+    </LinearGradient>
   );
 }
 

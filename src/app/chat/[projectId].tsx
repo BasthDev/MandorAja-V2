@@ -14,20 +14,17 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import GradientHeader from '../../components/GradientHeader';
+import ChatBubble from '../../components/ChatBubble';
 import { supabase } from '../../lib/supabase';
 import {
   fetchChatMessages,
   fetchProjectById,
+  markChatMessagesSeen,
   sendChatMessage,
   type ChatMessage,
 } from '../../lib/api';
 import { Colors } from '../../lib/theme';
 import { PROJECT_STATUS_LABEL, type Project } from '../../lib/types';
-
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
 
 export default function ChatScreen() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
@@ -53,6 +50,7 @@ export default function ChatScreen() {
         fetchChatMessages(projectId),
       ]);
       setProject(proj);
+      markChatMessagesSeen(projectId);
       setMessages(msgs);
       setError(null);
     } catch (e) {
@@ -145,7 +143,6 @@ export default function ChatScreen() {
             keyExtractor={(m) => m.id}
             inverted
             contentContainerStyle={styles.listContent}
-            onContentSizeChange={() => listRef.current?.scrollToOffset({ offset: 0, animated: false })}
             ListEmptyComponent={
               <View style={styles.emptyWrap}>
                 <Text style={styles.emptyText}>
@@ -153,22 +150,17 @@ export default function ChatScreen() {
                 </Text>
               </View>
             }
-            renderItem={({ item }) => {
+            renderItem={({ item, index }) => {
               const mine = item.senderId === meId;
+              const prevChronologicalSenderId = inverted[index + 1]?.senderId;
+              const isFirstInGroup = prevChronologicalSenderId !== item.senderId;
+
               return (
-                <View style={[styles.msgRow, mine && styles.msgRowMine]}>
-                  <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}>
-                    {!mine && item.senderName ? (
-                      <Text style={styles.senderName}>{item.senderName}</Text>
-                    ) : null}
-                    <Text style={[styles.msgText, mine && styles.msgTextMine]}>
-                      {item.content}
-                    </Text>
-                    <Text style={[styles.msgTime, mine && styles.msgTimeMine]}>
-                      {formatTime(item.createdAt)}
-                    </Text>
-                  </View>
-                </View>
+                <ChatBubble
+                  item={item}
+                  mine={mine}
+                  isFirstInGroup={isFirstInGroup}
+                />
               );
             }}
           />
@@ -209,32 +201,8 @@ const styles = StyleSheet.create({
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
   emptyText: { color: Colors.textSecondary, fontSize: 13, textAlign: 'center' },
-  listContent: { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  listContent: { paddingHorizontal: 14, paddingVertical: 12 },
   emptyWrap: { paddingVertical: 40, alignItems: 'center' },
-  msgRow: { flexDirection: 'row', justifyContent: 'flex-start' },
-  msgRowMine: { justifyContent: 'flex-end' },
-  bubble: {
-    maxWidth: '78%',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 3,
-  },
-  bubbleMine: {
-    backgroundColor: Colors.primaryRed,
-    borderBottomRightRadius: 4,
-  },
-  bubbleOther: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: Colors.borderCard,
-    borderBottomLeftRadius: 4,
-  },
-  senderName: { fontSize: 11, fontWeight: '700', color: Colors.primaryRed },
-  msgText: { fontSize: 14, color: '#1B263B', lineHeight: 20 },
-  msgTextMine: { color: '#fff' },
-  msgTime: { fontSize: 10, color: Colors.textMuted, alignSelf: 'flex-end' },
-  msgTimeMine: { color: 'rgba(255,255,255,0.75)' },
   errorText: {
     color: Colors.primaryRed,
     fontSize: 12,

@@ -937,6 +937,44 @@ export async function sendChatMessage(projectId: string, content: string): Promi
   }
 }
 
+export async function fetchUnreadChatCount(projectId: string): Promise<number> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return 0;
+
+    const { count, error } = await supabase
+      .from('chat_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('project_id', projectId)
+      .eq('seen', false)
+      .neq('sender_id', user.id);
+    if (error) return 0;
+    return count ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function markChatMessagesSeen(projectId: string): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+
+    await supabase
+      .from('chat_messages')
+      .update({ seen: true })
+      .eq('project_id', projectId)
+      .eq('seen', false)
+      .neq('sender_id', user.id);
+  } catch {
+    // Non-blocking
+  }
+}
+
 export interface ProjectExpense {
   id: string;
   projectId: string;

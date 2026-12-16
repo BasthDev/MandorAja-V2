@@ -821,3 +821,60 @@ export async function submitDpProof(params: {
     throw new Error(raw || friendlyError(e, 'Gagal mengunggah bukti transfer.'));
   }
 }
+
+export interface ChatMessage {
+  id: string;
+  projectId: string;
+  senderId: string;
+  senderName: string | null;
+  messageType: string;
+  content: string;
+  quotationId: string | null;
+  createdAt: string;
+}
+
+export async function fetchChatMessages(projectId: string): Promise<ChatMessage[]> {
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('*')
+    .eq('project_id', projectId)
+    .order('created_at', { ascending: true });
+  if (error) throw new Error(friendlyError(error, 'Gagal memuat percakapan.'));
+
+  const rows = (data ?? []) as Record<string, unknown>[];
+  const names = await getProfileNames([
+    ...new Set(rows.map((r) => r.sender_id as string)),
+  ]);
+
+  return rows.map((r) => ({
+    id: r.id as string,
+    projectId: r.project_id as string,
+    senderId: r.sender_id as string,
+    senderName: names[r.sender_id as string] ?? null,
+    messageType: (r.message_type as string) ?? 'text',
+    content: (r.content as string) ?? '',
+    quotationId: (r.quotation_id as string) ?? null,
+    createdAt: r.created_at as string,
+  }));
+}
+
+export async function sendChatMessage(projectId: string, content: string): Promise<void> {
+  const trimmed = content.trim();
+  if (!trimmed) return;
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+
+    const { error } = await supabase.from('chat_messages').insert({
+      project_id: projectId,
+      sender_id: user.id,
+      message_type: 'text',
+      content: trimmed,
+    });
+    if (error) throw error;
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal mengirim pesan.'));
+  }
+}

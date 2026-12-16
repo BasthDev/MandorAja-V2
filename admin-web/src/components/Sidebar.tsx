@@ -1,25 +1,20 @@
-import React from 'react';
-import { LayoutDashboard, FolderKanban, CreditCard, Users, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { TabKey } from '../lib/types';
+import { NAV_ITEMS } from '../lib/navItems';
 import { isSupabaseConfigured } from '../lib/supabase';
-
-export const NAV_ITEMS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-  { key: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-5 h-5" /> },
-  { key: 'projects', label: 'Manajemen Proyek', icon: <FolderKanban className="w-5 h-5" /> },
-  { key: 'payments', label: 'Verifikasi RAB & DP', icon: <CreditCard className="w-5 h-5" /> },
-  { key: 'users', label: 'Pengguna & Mandor', icon: <Users className="w-5 h-5" /> },
-];
 
 export default function Sidebar({
   activeTab,
   onNavigate,
   open,
   onClose,
+  adminEmail,
 }: {
   activeTab: TabKey;
   onNavigate: (tab: TabKey) => void;
   open: boolean;
   onClose: () => void;
+  adminEmail?: string | null;
 }) {
   return (
     <>
@@ -70,13 +65,9 @@ export default function Sidebar({
 
         <div className="absolute bottom-0 inset-x-0 p-4 border-t border-slate-800">
           <div className="rounded-xl bg-slate-800/80 p-3 text-xs text-slate-300">
-            <p className="font-semibold text-white mb-1">
-              {isSupabaseConfigured ? 'Terhubung ke Supabase' : 'Mode Demo Lokal'}
-            </p>
-            <p className="text-slate-400">
-              {isSupabaseConfigured
-                ? 'Data sinkron secara real-time.'
-                : 'Set VITE_SUPABASE_URL & ANON_KEY di .env untuk data live.'}
+            <p className="font-semibold text-white mb-0.5">Admin MandorAja</p>
+            <p className="text-slate-400 truncate">
+              {adminEmail ?? (isSupabaseConfigured ? 'Akun admin' : 'Mode Demo Lokal')}
             </p>
           </div>
         </div>

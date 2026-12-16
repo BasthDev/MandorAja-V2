@@ -1,7 +1,6 @@
-import React from 'react';
 import { Menu, Search, RefreshCw, LogOut } from 'lucide-react';
 import type { TabKey } from '../lib/types';
-import { NAV_ITEMS } from './Sidebar';
+import { NAV_ITEMS } from '../lib/navItems';
 
 export default function TopBar({
   activeTab,

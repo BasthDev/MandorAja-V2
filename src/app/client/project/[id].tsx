@@ -274,6 +274,22 @@ export default function ProjectDetailScreen() {
           </View>
         )}
 
+        <Pressable
+          onPress={() => router.push(`/chat/${p.id}`)}
+          style={[styles.card, styles.chatLink, { marginHorizontal: 20, marginTop: 14 }]}
+        >
+          <View style={styles.chatLinkIcon}>
+            <Ionicons name="chatbubbles-outline" size={20} color={Colors.primaryRed} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>Diskusi Proyek</Text>
+            <Text style={{ fontSize: 12, color: Colors.textSecondary, marginTop: 2 }}>
+              Chat langsung dengan mandor terkait proyek ini
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
+        </Pressable>
+
         <View style={{ marginHorizontal: 20, marginTop: 14 }}>
           <ProjectLogTimeline projectId={p.id} />
         </View>
@@ -349,6 +365,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: Colors.primaryRed,
+  },
+  chatLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  chatLinkIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   desc: {
     fontSize: 14,

@@ -13,8 +13,15 @@ export interface ProjectRow {
   title: string;
   category: string;
   address: string;
+  description?: string | null;
   status: ProjectStatus;
+  client_id?: string | null;
+  surveyor_id?: string | null;
   mandor_id: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  photo_paths?: string[] | null;
+  warranty_end_date?: string | null;
   created_at: string;
 }
 

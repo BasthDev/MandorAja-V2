@@ -655,6 +655,21 @@ export default function MandorProjectDetailScreen() {
           </View>
         )}
 
+        {/* Diskusi dengan Client */}
+        <Pressable
+          onPress={() => router.push(`/chat/${project.id}`)}
+          style={[styles.card, styles.chatLink]}
+        >
+          <View style={styles.chatLinkIcon}>
+            <Ionicons name="chatbubbles-outline" size={20} color={Colors.primaryRed} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sectionTitle}>Diskusi Proyek</Text>
+            <Text style={styles.desc}>Chat langsung dengan client terkait proyek ini</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
+        </Pressable>
+
         {/* Riwayat Laporan Harian */}
         <ProjectLogTimeline projectId={project.id} />
       </ScrollView>
@@ -896,4 +911,17 @@ const styles = StyleSheet.create({
   rabPreviewSpec: { fontSize: 11, color: Colors.textSecondary },
   rabPreviewMeta: { fontSize: 12, fontWeight: '700', color: Colors.primaryRed, marginLeft: 8 },
   completeDivider: { height: 1, backgroundColor: '#E2E8F0', marginVertical: 14 },
+  chatLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  chatLinkIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

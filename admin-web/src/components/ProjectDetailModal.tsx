@@ -1,118 +1,251 @@
-import React from 'react';
-import { X } from 'lucide-react';
-import type { DailyLogRow, ProjectRow, QuotationRow } from '../lib/types';
+import type { ReactNode } from 'react';
+import { X, MapPin, User, HardHat, FileText, Image as ImageIcon, Wallet } from 'lucide-react';
+import StorageGallery from './StorageGallery';
+import PaymentProofThumb from './PaymentProofThumb';
+import { STATUS_META, type DailyLogRow, type PaymentRow, type ProfileRow, type ProjectRow, type QuotationRow } from '../lib/types';
+
+const PAYMENT_STATUS_META: Record<string, { label: string; cls: string }> = {
+  unpaid: { label: 'Belum Bayar', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+  pending_verification: { label: 'Menunggu Verifikasi', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  verified: { label: 'Terverifikasi', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  rejected: { label: 'Ditolak', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+  refunded: { label: 'Refund', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  cancelled: { label: 'Dibatalkan', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
+};
+
+function SectionTitle({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+      <span className="text-slate-400">{icon}</span>
+      {children}
+    </h3>
+  );
+}
 
 export default function ProjectDetailModal({
   project,
   quotations,
   dailyLogs,
+  payments,
+  users,
   onClose,
 }: {
   project: ProjectRow;
   quotations: QuotationRow[];
   dailyLogs: DailyLogRow[];
+  payments: PaymentRow[];
+  users: ProfileRow[];
   onClose: () => void;
 }) {
   const q = quotations.find((item) => item.project_id === project.id);
-  const projLogs = dailyLogs.filter((l) => l.project_id === project.id);
+  const projLogs = dailyLogs
+    .filter((l) => l.project_id === project.id)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const projPayments = payments.filter((p) => p.project_id === project.id);
+  const surveyPhotos = project.photo_paths ?? [];
+
+  const clientName = users.find((u) => u.id === project.client_id)?.full_name;
+  const mandorName = users.find((u) => u.id === project.mandor_id)?.full_name;
+  const surveyorName = users.find((u) => u.id === project.surveyor_id)?.full_name;
+
+  const infoRows: { label: string; value: ReactNode }[] = [
+    { label: 'Klien', value: clientName ?? project.client_id ?? '-' },
+    { label: 'Mandor', value: mandorName ?? 'Belum ditugaskan' },
+    { label: 'Surveyor', value: surveyorName ?? '-' },
+    {
+      label: 'Tanggal Dibuat',
+      value: new Date(project.created_at).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
+    },
+    {
+      label: 'Koordinat',
+      value:
+        project.latitude != null && project.longitude != null
+          ? `${Number(project.latitude).toFixed(6)}, ${Number(project.longitude).toFixed(6)}`
+          : '-',
+    },
+    ...(project.warranty_end_date
+      ? [
+          {
+            label: 'Garansi s/d',
+            value: new Date(project.warranty_end_date).toLocaleDateString('id-ID'),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-xl">
+      <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-6 shadow-xl">
+        {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">{project.title}</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-lg font-bold text-slate-900">{project.title}</h2>
+              <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${STATUS_META[project.status].badge}`}>
+                {STATUS_META[project.status].label}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5" />
               {project.category} • {project.address}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {!q ? (
-          <p className="text-sm text-slate-500 py-4">
-            Belum ada RAB yang disusun Mandor untuk proyek ini.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Rincian RAB & List Bahan
-              </h3>
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                  q.admin_approved
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-amber-50 text-amber-700'
-                }`}
-              >
-                {q.admin_approved ? 'Sudah Diterbitkan ke Client' : 'Menunggu Review Admin'}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
-                    <th className="py-2.5 px-3">Uraian & Spec</th>
-                    <th className="py-2.5 px-3">Vol</th>
-                    <th className="py-2.5 px-3">Harga Satuan</th>
-                    <th className="py-2.5 px-3 text-right">Subtotal</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(q.items ?? []).map((it, idx) => (
-                    <tr key={idx}>
-                      <td className="py-2.5 px-3">
-                        <p className="font-medium text-slate-900">{it.description}</p>
-                        {it.spec && <p className="text-slate-500">{it.spec}</p>}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-600">
-                        {it.volume} {it.unit}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-600">
-                        Rp {Number(it.unit_price || 0).toLocaleString('id-ID')}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
-                        Rp {Number(it.total_price || 0).toLocaleString('id-ID')}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="bg-slate-50 rounded-xl p-4 space-y-1.5 text-sm">
-              <div className="flex justify-between text-slate-600">
-                <span>RAB Modal Mandor</span>
-                <span>Rp {Number(q.base_amount || 0).toLocaleString('id-ID')}</span>
+        {/* Informasi Proyek */}
+        <section className="space-y-3">
+          <SectionTitle icon={<User className="w-4 h-4" />}>Informasi Proyek</SectionTitle>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-3 bg-slate-50 rounded-xl p-4">
+            {infoRows.map((r) => (
+              <div key={r.label}>
+                <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">{r.label}</p>
+                <p className="text-sm font-semibold text-slate-900 mt-0.5">{r.value}</p>
               </div>
-              <div className="flex justify-between text-slate-600">
-                <span>
-                  Biaya Jasa ({q.fee_type === 'percentage' ? `${q.fee_value}%` : 'Flat'})
-                </span>
-                <span>Rp {Number(q.service_fee || 0).toLocaleString('id-ID')}</span>
-              </div>
-              <div className="flex justify-between font-bold text-slate-900 pt-2 border-t border-slate-200 text-base">
-                <span>Total Penawaran ke Client</span>
-                <span className="text-rose-600">
-                  Rp {Number(q.total_amount || 0).toLocaleString('id-ID')}
-                </span>
-              </div>
-            </div>
+            ))}
           </div>
+          {project.description && (
+            <div>
+              <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wide mb-1">Deskripsi</p>
+              <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-xl p-4">
+                {project.description}
+              </p>
+            </div>
+          )}
+        </section>
+
+        {/* Foto Survei */}
+        {surveyPhotos.length > 0 && (
+          <section className="space-y-3">
+            <SectionTitle icon={<ImageIcon className="w-4 h-4" />}>
+              Foto Survei ({surveyPhotos.length})
+            </SectionTitle>
+            <StorageGallery bucket="project-photos" paths={surveyPhotos} thumbClass="w-24 h-24" />
+          </section>
         )}
 
-        {projLogs.length > 0 && (
-          <div className="pt-4 border-t border-slate-100">
-            <h3 className="text-sm font-semibold text-slate-900 mb-3">
-              Riwayat Progres Lapangan
-            </h3>
+        {/* RAB */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <SectionTitle icon={<FileText className="w-4 h-4" />}>Rincian RAB & List Bahan</SectionTitle>
+            {q && (
+              <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                q.admin_approved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+              }`}>
+                {q.admin_approved ? 'Sudah Diterbitkan ke Client' : 'Menunggu Review Admin'}
+              </span>
+            )}
+          </div>
+          {!q ? (
+            <p className="text-sm text-slate-500 py-2">
+              Belum ada RAB yang disusun Mandor untuk proyek ini.
+            </p>
+          ) : (
+            <>
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                      <th className="py-2.5 px-3">Uraian & Spec</th>
+                      <th className="py-2.5 px-3">Vol</th>
+                      <th className="py-2.5 px-3">Harga Satuan</th>
+                      <th className="py-2.5 px-3 text-right">Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(q.items ?? []).map((it, idx) => (
+                      <tr key={idx}>
+                        <td className="py-2.5 px-3">
+                          <p className="font-medium text-slate-900">{it.description}</p>
+                          {it.spec && <p className="text-slate-500">{it.spec}</p>}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {it.volume} {it.unit}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600">
+                          Rp {Number(it.unit_price || 0).toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
+                          Rp {Number(it.total_price || 0).toLocaleString('id-ID')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="bg-slate-50 rounded-xl p-4 space-y-1.5 text-sm">
+                <div className="flex justify-between text-slate-600">
+                  <span>RAB Modal Mandor</span>
+                  <span>Rp {Number(q.base_amount || 0).toLocaleString('id-ID')}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Biaya Jasa ({q.fee_type === 'percentage' ? `${q.fee_value}%` : 'Flat'})</span>
+                  <span>Rp {Number(q.service_fee || 0).toLocaleString('id-ID')}</span>
+                </div>
+                <div className="flex justify-between font-bold text-slate-900 pt-2 border-t border-slate-200 text-base">
+                  <span>Total Penawaran ke Client</span>
+                  <span className="text-rose-600">
+                    Rp {Number(q.total_amount || 0).toLocaleString('id-ID')}
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* Pembayaran */}
+        <section className="space-y-3">
+          <SectionTitle icon={<Wallet className="w-4 h-4" />}>Pembayaran</SectionTitle>
+          {projPayments.length === 0 ? (
+            <p className="text-sm text-slate-500 py-1">Belum ada tagihan pembayaran.</p>
+          ) : (
+            <div className="space-y-2">
+              {projPayments.map((pay) => {
+                const meta = PAYMENT_STATUS_META[pay.status] ?? { label: pay.status, cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+                return (
+                  <div key={pay.id} className="flex items-center gap-4 border border-slate-200 rounded-xl p-3">
+                    {pay.proof_image_path ? (
+                      <PaymentProofThumb path={pay.proof_image_path} />
+                    ) : (
+                      <div className="w-16 h-16 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-[10px] shrink-0">
+                        No Image
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-900">
+                        {pay.termin_name}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Rp {Number(pay.amount).toLocaleString('id-ID')}
+                        {pay.rejection_reason ? ` • ${pay.rejection_reason}` : ''}
+                      </p>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-medium border whitespace-nowrap ${meta.cls}`}>
+                      {meta.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Riwayat Progres */}
+        <section className="space-y-3">
+          <SectionTitle icon={<HardHat className="w-4 h-4" />}>Riwayat Progres Lapangan</SectionTitle>
+          {projLogs.length === 0 ? (
+            <p className="text-sm text-slate-500 py-1">Belum ada laporan progres.</p>
+          ) : (
             <div className="border-l-2 border-slate-200 ml-2 space-y-4">
               {projLogs.map((log, idx) => (
                 <div key={log.id} className="relative pl-5">
@@ -126,15 +259,29 @@ export default function ProjectDetailModal({
                       Progres {log.progress_percentage}%
                     </span>
                     <span className="text-slate-400">
-                      {new Date(log.created_at).toLocaleDateString('id-ID')}
+                      {new Date(log.created_at).toLocaleString('id-ID', {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </span>
                   </div>
                   <p className="text-xs text-slate-700 leading-relaxed">{log.notes}</p>
+                  {(log.photo_paths ?? []).length > 0 && (
+                    <div className="mt-2">
+                      <StorageGallery
+                        bucket="project-photos"
+                        paths={log.photo_paths ?? []}
+                        thumbClass="w-16 h-16"
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </section>
       </div>
     </div>
   );

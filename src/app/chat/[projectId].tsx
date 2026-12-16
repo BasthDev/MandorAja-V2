@@ -26,17 +26,19 @@ import {
 import { Colors } from '../../lib/theme';
 import { PROJECT_STATUS_LABEL, type Project } from '../../lib/types';
 
+type LocalChatMessage = ChatMessage & { status?: 'sending' | 'failed' };
+
 export default function ChatScreen() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
   const insets = useSafeAreaInsets();
   const [project, setProject] = useState<Project | null>(null);
   const [meId, setMeId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<LocalChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const listRef = useRef<FlatList<ChatMessage>>(null);
+  const listRef = useRef<FlatList<LocalChatMessage>>(null);
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -67,7 +69,7 @@ export default function ChatScreen() {
               !consumedServerIds.has(srv.id) &&
               srv.senderId === uid &&
               srv.content === m.content &&
-              new Date(srv.createdAt).getTime() >= new Date(m.createdAt).getTime() - 10000,
+              Math.abs(new Date(srv.createdAt).getTime() - new Date(m.createdAt).getTime()) <= 10000,
           );
           if (match) {
             consumedServerIds.add(match.id);
@@ -102,7 +104,42 @@ export default function ChatScreen() {
           table: 'chat_messages',
           filter: `project_id=eq.${projectId}`,
         },
-        () => void load(),
+        (payload) => {
+          const row = payload.new as Record<string, unknown> | undefined;
+          if (!row?.id) {
+            void load();
+            return;
+          }
+          const incoming: LocalChatMessage = {
+            id: String(row.id),
+            projectId: String(row.project_id ?? projectId),
+            senderId: String(row.sender_id ?? ''),
+            senderName: null,
+            messageType: String(row.message_type ?? 'text'),
+            content: String(row.content ?? ''),
+            quotationId: row.quotation_id ? String(row.quotation_id) : null,
+            createdAt: String(row.created_at ?? new Date().toISOString()),
+          };
+          if (projectId) markChatMessagesSeen(projectId);
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === incoming.id)) return prev;
+            const matchIdx = prev.findIndex(
+              (m) =>
+                m.id.startsWith('temp-') &&
+                m.senderId === incoming.senderId &&
+                m.content === incoming.content &&
+                Math.abs(
+                  new Date(incoming.createdAt).getTime() - new Date(m.createdAt).getTime(),
+                ) <= 10000,
+            );
+            if (matchIdx >= 0) {
+              const next = [...prev];
+              next[matchIdx] = incoming;
+              return next;
+            }
+            return [...prev, incoming];
+          });
+        },
       )
       .subscribe();
     return () => {
@@ -115,7 +152,7 @@ export default function ChatScreen() {
     const text = input.trim();
     if (!text || !projectId || sending) return;
     const tempId = `temp-${Date.now()}`;
-    const optimisticMsg: ChatMessage = {
+    const optimisticMsg: LocalChatMessage = {
       id: tempId,
       projectId,
       senderId: meId ?? '',
@@ -124,6 +161,7 @@ export default function ChatScreen() {
       content: text,
       quotationId: null,
       createdAt: new Date().toISOString(),
+      status: 'sending',
     };
     setSending(true);
     setInput('');
@@ -132,11 +170,28 @@ export default function ChatScreen() {
       await sendChatMessage(projectId, text);
       await load();
     } catch (e) {
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setInput(text);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === tempId ? { ...m, status: 'failed' } : m)),
+      );
       setError(e instanceof Error ? e.message : 'Gagal mengirim pesan.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleResend = async (msg: LocalChatMessage) => {
+    if (!projectId) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, status: 'sending' } : m)),
+    );
+    try {
+      await sendChatMessage(projectId, msg.content);
+      await load();
+    } catch (e) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, status: 'failed' } : m)),
+      );
+      setError(e instanceof Error ? e.message : 'Gagal mengirim ulang pesan.');
     }
   };
 
@@ -194,11 +249,32 @@ export default function ChatScreen() {
               const isFirstInGroup = prevChronologicalSenderId !== item.senderId;
 
               return (
-                <ChatBubble
-                  item={item}
-                  mine={mine}
-                  isFirstInGroup={isFirstInGroup}
-                />
+                <View>
+                  <ChatBubble
+                    item={item}
+                    mine={mine}
+                    isFirstInGroup={isFirstInGroup}
+                  />
+                  {item.status === 'failed' && (
+                    <Pressable
+                      onPress={() => handleResend(item)}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        alignSelf: 'flex-end',
+                        gap: 4,
+                        marginTop: 2,
+                        marginBottom: 6,
+                        paddingHorizontal: 6,
+                      }}
+                    >
+                      <Ionicons name="refresh-circle" size={16} color={Colors.primaryRed} />
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: Colors.primaryRed }}>
+                        Gagal terkirim • Kirim ulang
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
               );
             }}
           />

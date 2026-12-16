@@ -1,37 +1,37 @@
 {
   "project": "MandorAja v2",
-  "executedAt": "2026-12-16T13:09:58.187Z",
+  "executedAt": "2026-12-16T13:12:22.361Z",
   "allPassed": true,
-  "totalDurationMs": 399.37,
+  "totalDurationMs": 319.41,
   "metrics": [
     {
       "name": "1. Cache Stampede (200 parallel) & TTL Eviction",
-      "ms": 87.78,
+      "ms": 86.47,
       "status": "PASS"
     },
     {
-      "name": "2. Slow Network (300ms), Timeout Abort & Retry Recovery",
-      "ms": 297.61,
+      "name": "2. Fast/Slow Network Switch, Timeout/Fail Retry & Optimistic Rollback",
+      "ms": 224.58,
       "status": "PASS"
     },
     {
       "name": "3. Chunked SecureStore Rotation & Shrink Cleanup (100 cycles)",
-      "ms": 3.43,
+      "ms": 1.24,
       "status": "PASS"
     },
     {
       "name": "4. RAB WBS Precision, Percentage/Flat Fee & Edge Cases (1,000 runs)",
-      "ms": 8.89,
+      "ms": 6.26,
       "status": "PASS"
     },
     {
       "name": "5. Chat Burst (50 msgs) & Identical-Message 1-to-1 Reconciliation",
-      "ms": 1.46,
+      "ms": 0.67,
       "status": "PASS"
     },
     {
       "name": "6. Security Sanitization & Upload Extension Fuzzing",
-      "ms": 0.2,
+      "ms": 0.19,
       "status": "PASS"
     }
   ]

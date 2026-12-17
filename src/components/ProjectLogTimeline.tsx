@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Pressable,
   StyleSheet,
@@ -69,14 +68,7 @@ export default function ProjectLogTimeline({ projectId }: { projectId: string })
     };
   }, [projectId]);
 
-  if (logs === null) {
-    return (
-      <View style={styles.loading}>
-        <ActivityIndicator size="small" color={Colors.primaryRed} />
-      </View>
-    );
-  }
-  if (logs.length === 0) return null;
+  if (!logs || logs.length === 0) return null;
 
   return (
     <View style={styles.card}>

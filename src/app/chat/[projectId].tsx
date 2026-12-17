@@ -22,14 +22,18 @@ import CameraCapture from '../../components/CameraCapture';
 import OptionPickerDialog from '../../components/OptionPickerDialog';
 import { supabase } from '../../lib/supabase';
 import {
+  CHAT_PAGE_SIZE,
   fetchChatMessages,
   fetchProjectById,
   getChatImageSignedUrl,
   markChatMessagesSeen,
+  peekChatMessages,
+  peekProject,
   sendChatImageMessage,
   sendChatMessage,
   type ChatMessage,
 } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
 import { Colors } from '../../lib/theme';
 import { PROJECT_STATUS_LABEL, type Project } from '../../lib/types';
 
@@ -63,12 +67,23 @@ function isServerMatch(temp: LocalChatMessage, srv: ChatMessage): boolean {
 
 export default function ChatScreen() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
+  const { session } = useAuth();
+  const meId = session?.user.id ?? null;
   const insets = useSafeAreaInsets();
-  const [project, setProject] = useState<Project | null>(null);
-  const [meId, setMeId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<LocalChatMessage[]>([]);
+  const [project, setProject] = useState<Project | null>(() =>
+    projectId ? peekProject(projectId) : null,
+  );
+  const [messages, setMessages] = useState<LocalChatMessage[]>(() =>
+    projectId ? (peekChatMessages(projectId) ?? []) : [],
+  );
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => !projectId || !peekProject(projectId) || peekChatMessages(projectId) === null,
+  );
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [hasMore, setHasMore] = useState(
+    () => (projectId ? (peekChatMessages(projectId)?.length ?? 0) >= CHAT_PAGE_SIZE : false),
+  );
   const [error, setError] = useState<string | null>(null);
   const [attachVisible, setAttachVisible] = useState(false);
   const [cameraVisible, setCameraVisible] = useState(false);
@@ -135,15 +150,12 @@ export default function ChatScreen() {
   const load = useCallback(async () => {
     if (!projectId) return;
     try {
-      const { data } = await supabase.auth.getUser();
-      const uid = data.user?.id ?? null;
-      setMeId(uid);
-
       const [proj, msgs] = await Promise.all([
         fetchProjectById(projectId),
-        fetchChatMessages(projectId),
+        fetchChatMessages(projectId, { force: true }),
       ]);
       setProject(proj);
+      setHasMore(msgs.length >= CHAT_PAGE_SIZE);
       markChatMessagesSeen(projectId);
       setMessages((prev) => {
         const seenIds = new Set<string>();
@@ -181,30 +193,43 @@ export default function ChatScreen() {
       setMessages((prev) =>
         prev.map((m) => (m.id === msg.id ? { ...m, status: 'sending' as const } : m)),
       );
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
       try {
-        const timeout = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Kirim pesan timeout')), SEND_TIMEOUT_MS),
-        );
-        if (msg.messageType === 'image') {
-          if (!msg.localUri) throw new Error('File gambar tidak ditemukan.');
-          await Promise.race([sendChatImageMessage(projectId, msg.localUri), timeout]);
-        } else {
-          await Promise.race([sendChatMessage(projectId, msg.content), timeout]);
-        }
+        const timeout = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Kirim pesan timeout')), SEND_TIMEOUT_MS);
+        });
+        const sent =
+          msg.messageType === 'image'
+            ? await Promise.race([
+                (async () => {
+                  if (!msg.localUri) throw new Error('File gambar tidak ditemukan.');
+                  return sendChatImageMessage(projectId, msg.localUri);
+                })(),
+                timeout,
+              ])
+            : await Promise.race([sendChatMessage(projectId, msg.content), timeout]);
         retriedRef.current.delete(msg.id);
-        await load();
+        setMessages((prev) => {
+          const next = [
+            ...prev.filter((m) => m.id !== msg.id && m.id !== sent.id),
+            { ...sent, localUri: msg.localUri, imageUrl: sent.imageUrl ?? undefined },
+          ];
+          void persistOutbox(next);
+          return next;
+        });
       } catch {
         setMessages((prev) =>
           prev.map((m) => (m.id === msg.id ? { ...m, status: 'failed' as const } : m)),
         );
       } finally {
+        if (timeoutId) clearTimeout(timeoutId);
         setMessages((prev) => {
           void persistOutbox(prev);
           return prev;
         });
       }
     },
-    [projectId, load, persistOutbox],
+    [projectId, persistOutbox],
   );
 
   const handleSend = () => {
@@ -322,7 +347,13 @@ export default function ChatScreen() {
             );
             if (matchIdx >= 0) {
               const next = [...prev];
-              next[matchIdx] = incoming;
+              const previous = next[matchIdx];
+              next[matchIdx] = {
+                ...incoming,
+                localUri: previous.localUri,
+                imageUrl: incoming.imageUrl ?? previous.imageUrl,
+                senderName: incoming.senderName ?? previous.senderName,
+              };
               return next;
             }
             return [...prev, incoming];
@@ -375,6 +406,25 @@ export default function ChatScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
+  const loadOlder = useCallback(async () => {
+    if (!projectId || loadingOlder || !hasMore) return;
+    const oldest = messages.find((m) => !m.id.startsWith('temp-'));
+    if (!oldest) return;
+    setLoadingOlder(true);
+    try {
+      const older = await fetchChatMessages(projectId, { before: oldest.createdAt });
+      setHasMore(older.length >= CHAT_PAGE_SIZE);
+      setMessages((prev) => {
+        const ids = new Set(prev.map((m) => m.id));
+        return [...older.filter((m) => !ids.has(m.id)), ...prev];
+      });
+    } catch {
+      // Halaman yang sudah tampil tetap dipakai.
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [hasMore, loadingOlder, messages, projectId]);
+
   const allowed =
     !!project && !!meId && (project.clientId === meId || project.mandorId === meId);
 
@@ -403,11 +453,7 @@ export default function ChatScreen() {
         }
       />
 
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.primaryRed} />
-        </View>
-      ) : !allowed ? (
+      {!loading && !allowed ? (
         <View style={styles.center}>
           <Ionicons name="chatbubble-ellipses-outline" size={40} color={Colors.textMuted} />
           <Text style={styles.emptyText}>
@@ -426,6 +472,15 @@ export default function ChatScreen() {
             keyExtractor={(m) => m.id}
             inverted
             contentContainerStyle={styles.listContent}
+            onEndReached={() => {
+              if (!loading && !loadingOlder) void loadOlder();
+            }}
+            onEndReachedThreshold={0.3}
+            ListFooterComponent={
+              loadingOlder ? (
+                <ActivityIndicator color={Colors.primaryRed} style={styles.olderSpinner} />
+              ) : undefined
+            }
             ListEmptyComponent={
               <View style={styles.emptyWrap}>
                 <Text style={styles.emptyText}>
@@ -511,6 +566,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
   emptyText: { color: Colors.textSecondary, fontSize: 13, textAlign: 'center' },
   listContent: { paddingHorizontal: 14, paddingVertical: 12 },
+  olderSpinner: { marginVertical: 8 },
   emptyWrap: { paddingVertical: 40, alignItems: 'center' },
   resendRow: {
     flexDirection: 'row',

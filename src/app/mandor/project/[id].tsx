@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Linking,
@@ -33,6 +32,7 @@ import {
 import {
   claimProjectForSurvey,
   fetchProjectById,
+  peekProject,
   fetchProjectExpenses,
   fetchProjectPayments,
   fetchUnreadChatCount,
@@ -65,10 +65,12 @@ const RAB_DIVISIONS = [
 
 export default function MandorProjectDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [project, setProject] = React.useState<Project | null>(null);
+  const [project, setProject] = React.useState<Project | null>(() =>
+    id ? peekProject(id) : null,
+  );
   const [photoUrls, setPhotoUrls] = React.useState<string[]>([]);
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const [loading, setLoading] = React.useState(() => !(id && peekProject(id)));
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [reloadKey, setReloadKey] = React.useState(0);
   const [submitting, setSubmitting] = React.useState(false);
@@ -922,10 +924,7 @@ export default function MandorProjectDetailScreen() {
           </FadeSlideIn>
         </ScrollView>
       ) : loading ? (
-        <View style={styles.loadingWrap}>
-          <ActivityIndicator size="large" color={Colors.primaryRed} />
-          <Text style={styles.loadingText}>Memuat detail proyek...</Text>
-        </View>
+        <View style={{ flex: 1 }} />
       ) : (
         <View style={styles.loadingWrap}>
           <Ionicons name="cloud-offline-outline" size={40} color={Colors.textSecondary} />

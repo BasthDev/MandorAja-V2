@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +21,7 @@ import { supabase } from '../../../../lib/supabase';
 import {
   approveQuotation,
   fetchProjectById,
+  peekProject,
   requestRabRevision,
 } from '../../../../lib/api';
 import type { Project } from '../../../../lib/types';
@@ -50,7 +50,9 @@ function formatRupiah(n: number): string {
 
 export default function ClientRabDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [project, setProject] = React.useState<Project | null>(null);
+  const [project, setProject] = React.useState<Project | null>(() =>
+    id ? peekProject(id) : null,
+  );
   const [quotation, setQuotation] = React.useState<QuotationView | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [approving, setApproving] = React.useState(false);
@@ -143,9 +145,7 @@ export default function ClientRabDetailScreen() {
       />
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Colors.primaryRed} />
-        </View>
+        <View style={{ flex: 1 }} />
       ) : !quotation ? (
         <View style={styles.center}>
           <Text style={styles.emptyText}>

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -13,7 +12,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../lib/theme';
 import type { Project } from '../../lib/types';
-import { fetchProjects, getCurrentUserName, signOut } from '../../lib/api';
+import { fetchProjects, getCurrentUserName, peekProjects, signOut } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import GradientHeader from '../../components/GradientHeader';
 import ProjectCard from '../../components/ProjectCard';
@@ -23,17 +22,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 export default function MandorHomeScreen() {
   const { signOut: authSignOut, profile, refreshProfile } = useAuth();
-  const [projects, setProjects] = React.useState<Project[] | null>(null);
+  const [projects, setProjects] = React.useState<Project[] | null>(() => peekProjects());
   const [refreshing, setRefreshing] = React.useState(false);
   const [userName, setUserName] = React.useState(profile?.fullName ?? '');
   const [showLogoutConfirm, setShowLogoutConfirm] = React.useState(false);
   const [filter, setFilter] = React.useState<'all' | 'pending_survey' | 'negotiating' | 'awaiting_dp' | 'in_progress' | 'completed'>('all');
 
-  const refresh = React.useCallback(async () => {
+  const refresh = React.useCallback(async (force = false) => {
     try {
-      setProjects(await fetchProjects());
+      setProjects(await fetchProjects(force ? { force: true } : undefined));
     } catch {
-      setProjects([]);
+      setProjects((prev) => prev ?? []);
     }
   }, []);
 
@@ -44,7 +43,7 @@ export default function MandorHomeScreen() {
         if (mounted) setProjects(list);
       })
       .catch(() => {
-        if (mounted) setProjects([]);
+        if (mounted) setProjects((prev) => prev ?? []);
       });
     getCurrentUserName().then((n) => {
       if (mounted && n) setUserName(n);
@@ -62,7 +61,7 @@ export default function MandorHomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refresh();
+    await refresh(true);
     setRefreshing(false);
   };
 
@@ -132,9 +131,7 @@ export default function MandorHomeScreen() {
       </View>
 
       {filteredProjects === null ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Colors.primaryRed} />
-        </View>
+        <View style={{ flex: 1 }} />
       ) : filteredProjects.length === 0 ? (
         <View style={styles.center}>
           <FadeSlideIn beginY={16}>

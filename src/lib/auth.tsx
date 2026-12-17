@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { bindCacheUser } from './cache';
 import { supabase } from './supabase';
 import {
   getCurrentUserRole,
@@ -68,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
+      bindCacheUser(data.session?.user.id ?? null);
       setSession(data.session);
       if (data.session) {
         syncRole().finally(() => mounted && setReady(true));
@@ -80,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      bindCacheUser(newSession?.user.id ?? null);
       setSession(newSession);
       syncRole();
       if (newSession) {

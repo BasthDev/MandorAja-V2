@@ -3,7 +3,6 @@ import { useFocusEffect, router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -15,7 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../lib/theme';
 import type { Project } from '../../lib/types';
-import { fetchProjects, getCurrentUserName, signOut } from '../../lib/api';
+import { fetchProjects, getCurrentUserName, peekProjects, signOut } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import GradientHeader from '../../components/GradientHeader';
 import ProjectCard from '../../components/ProjectCard';
@@ -26,18 +25,18 @@ import CreateProjectSheet from '../../components/CreateProjectSheet';
 
 export default function ClientHomeScreen() {
   const { signOut: authSignOut, profile, refreshProfile } = useAuth();
-  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [projects, setProjects] = useState<Project[] | null>(() => peekProjects());
   const [refreshing, setRefreshing] = useState(false);
   const [userName, setUserName] = useState(profile?.fullName ?? '');
   const sheetRef = useRef<BottomSheetModal>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     try {
-      const list = await fetchProjects();
+      const list = await fetchProjects(force ? { force: true } : undefined);
       setProjects(list);
     } catch {
-      setProjects([]);
+      setProjects((prev) => prev ?? []);
     }
   }, []);
 
@@ -48,7 +47,7 @@ export default function ClientHomeScreen() {
         if (mounted) setProjects(list);
       })
       .catch(() => {
-        if (mounted) setProjects([]);
+        if (mounted) setProjects((prev) => prev ?? []);
       });
     getCurrentUserName().then((n) => {
       if (mounted && n) setUserName(n);
@@ -66,7 +65,7 @@ export default function ClientHomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refresh();
+    await refresh(true);
     setRefreshing(false);
   };
 
@@ -106,9 +105,7 @@ export default function ClientHomeScreen() {
       />
 
       {projects === null ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Colors.primaryRed} />
-        </View>
+        <View style={{ flex: 1 }} />
       ) : projects.length === 0 ? (
         <View style={styles.center}>
           <FadeSlideIn beginY={16}>

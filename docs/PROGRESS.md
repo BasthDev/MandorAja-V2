@@ -15,6 +15,8 @@
 
 Seluruh sistem terhubung ke satu backend **Supabase** (`https://ndjziuriqmcbbutpcvch.supabase.co`) dengan kontrol akses berbasis **Row Level Security (RLS)**, penyimpanan sesi terenkripsi (`expo-secure-store`), caching gambar (`expo-image`), caching data TTL + deduplikasi (`src/lib/cache.ts`), serta chat real-time (`postgres_changes` + optimistic UI).
 
+Peta struktur dari akun kosong sampai proyek selesai ada di [SYSTEM-STRUCTURE.md](./SYSTEM-STRUCTURE.md). Lapisan cache dan chat ada di [CACHE-AND-CHAT.md](./CACHE-AND-CHAT.md). Migrasi `018_chat_load_perf_and_seen_lock.sql` sudah dijalankan di database.
+
 ---
 
 ## 2. Struktur Direktori & Inventaris File

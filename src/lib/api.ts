@@ -2,7 +2,15 @@ import { File } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Image } from 'react-native';
 import { supabase } from './supabase';
-import { cachedFetch } from './cache';
+import {
+  bindCacheUser,
+  cachedFetch,
+  cacheUserId,
+  getCached,
+  invalidateCache,
+  peekCached,
+  setCached,
+} from './cache';
 import { sanitizeText } from './security';
 import { base64ToArrayBuffer, friendlyError, isWithinIndonesiaBounds } from './utils';
 import { projectFromJson, type Project, type UserRole } from './types';
@@ -12,6 +20,43 @@ export interface PickedPhoto {
 }
 
 const MAX_IMAGE_DIM = 1920;
+const LIST_TTL_MS = 20_000;
+const LIST_STALE_MS = 5 * 60_000;
+const DETAIL_TTL_MS = 20_000;
+const UNITS_TTL_MS = 24 * 60 * 60_000;
+const NAME_TTL_MS = 10 * 60_000;
+const CHAT_TTL_MS = 15_000;
+const CHAT_STALE_MS = 60_000;
+const SIGNED_URL_TTL_MS = 45 * 60 * 1000;
+
+export const CHAT_PAGE_SIZE = 50;
+const CHAT_COLUMNS =
+  'id, project_id, sender_id, message_type, content, quotation_id, created_at, seen';
+
+function scopedKey(suffix: string, userId: string | null): string {
+  return `u:${userId ?? 'anon'}:${suffix}`;
+}
+
+async function currentUid(): Promise<string | null> {
+  const bound = cacheUserId();
+  if (bound) return bound;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user.id ?? null;
+}
+
+async function requireSessionUser(): Promise<{ id: string }> {
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+  return user;
+}
+
+function dropListCache(userId: string | null, projectId?: string): void {
+  invalidateCache(scopedKey('list:projects', userId));
+  if (!projectId) return;
+  invalidateCache(scopedKey(`project:${projectId}`, userId));
+  invalidateCache(scopedKey(`logs:${projectId}`, userId));
+}
 
 // Kompres gambar (resize maks 1920px + JPEG 0.72) lalu baca bytes.
 // Ukuran file jadi jauh lebih kecil → upload jauh lebih cepat.
@@ -156,6 +201,7 @@ export async function resendEmailOtp(email: string) {
 }
 
 export async function signOut() {
+  bindCacheUser(null);
   try {
     // scope global: cabut refresh token di server — butuh network
     await supabase.auth.signOut();
@@ -165,14 +211,26 @@ export async function signOut() {
   }
 }
 
-export async function fetchProjects(): Promise<Project[]> {
+export function peekProjects(): Project[] | null {
+  return peekCached<Project[]>(scopedKey('list:projects', cacheUserId()));
+}
+
+export async function fetchProjects(opts?: { force?: boolean }): Promise<Project[]> {
+  const uid = await currentUid();
   try {
-    const { data, error } = await supabase
-      .from('projects')
-      .select()
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return (data as Record<string, unknown>[]).map(projectFromJson);
+    return await cachedFetch(
+      scopedKey('list:projects', uid),
+      LIST_TTL_MS,
+      async () => {
+        const { data, error } = await supabase
+          .from('projects')
+          .select()
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        return (data as Record<string, unknown>[]).map(projectFromJson);
+      },
+      { force: opts?.force, staleTtlMs: LIST_STALE_MS },
+    );
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal memuat daftar proyek.'));
   }
@@ -181,16 +239,18 @@ export async function fetchProjects(): Promise<Project[]> {
 export async function getSignedPhotoUrls(paths: string[]): Promise<string[]> {
   const results = await Promise.all(
     paths.map((path) =>
-      cachedFetch(`signedUrl:${path}`, 45 * 60 * 1000, async () => {
-        try {
-          const { data } = await supabase.storage
+      cachedFetch(
+        `signedUrl:${path}`,
+        SIGNED_URL_TTL_MS,
+        async () => {
+          const { data, error } = await supabase.storage
             .from('project-photos')
             .createSignedUrl(path, 3600);
+          if (error) throw error;
           return data?.signedUrl ?? '';
-        } catch {
-          return '';
-        }
-      }),
+        },
+        { cacheIf: (url) => url.length > 0, staleTtlMs: 10 * 60 * 1000 },
+      ).catch(() => ''),
     ),
   );
   return results.filter(Boolean);
@@ -254,6 +314,7 @@ export async function createProjectRequest(params: {
         );
       }
     }
+    dropListCache(user.id);
   } catch (e) {
     if (e instanceof Error && e.message) throw e;
     throw new Error(friendlyError(e, 'Gagal membuat permintaan survei.'));
@@ -472,16 +533,31 @@ export async function changePassword(params: {
   }
 }
 
-export async function fetchProjectById(projectId: string): Promise<Project | null> {
+export function peekProject(projectId: string): Project | null {
+  return peekCached<Project>(scopedKey(`project:${projectId}`, cacheUserId()));
+}
+
+export async function fetchProjectById(
+  projectId: string,
+  opts?: { force?: boolean },
+): Promise<Project | null> {
+  const uid = await currentUid();
   try {
-    const { data, error } = await supabase
-      .from('projects')
-      .select('*')
-      .eq('id', projectId)
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) return null;
-    return projectFromJson(data as Record<string, unknown>);
+    return await cachedFetch(
+      scopedKey(`project:${projectId}`, uid),
+      DETAIL_TTL_MS,
+      async () => {
+        const { data, error } = await supabase
+          .from('projects')
+          .select('*')
+          .eq('id', projectId)
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) return null;
+        return projectFromJson(data as Record<string, unknown>);
+      },
+      { force: opts?.force, staleTtlMs: LIST_STALE_MS, cacheIf: (row) => row !== null },
+    );
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal memuat detail proyek.'));
   }
@@ -503,6 +579,7 @@ export async function claimProjectForSurvey(projectId: string): Promise<void> {
       })
       .eq('id', projectId);
     if (error) throw error;
+    dropListCache(user.id, projectId);
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal mengklaim proyek untuk survei.'));
   }
@@ -590,6 +667,7 @@ export async function submitProjectRab(
 
     const { error: itemsErr } = await supabase.from('rab_items').insert(rows);
     if (itemsErr) throw itemsErr;
+    dropListCache(await currentUid(), projectId);
   } catch (e: unknown) {
     console.error('[submitProjectRab] error:', e);
     const detail =
@@ -600,7 +678,10 @@ export async function submitProjectRab(
   }
 }
 
-export async function fetchDailyLogs(projectId: string): Promise<
+export async function fetchDailyLogs(
+  projectId: string,
+  opts?: { force?: boolean },
+): Promise<
   {
     id: string;
     projectId: string;
@@ -611,23 +692,31 @@ export async function fetchDailyLogs(projectId: string): Promise<
     createdAt: string;
   }[]
 > {
+  const uid = await currentUid();
   try {
-    const { data, error } = await supabase
-      .from('project_logs')
-      .select('*')
-      .eq('project_id', projectId)
-      .order('progress_percentage', { ascending: false })
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    return (data ?? []).map((row: Record<string, unknown>) => ({
-      id: row.id as string,
-      projectId: row.project_id as string,
-      mandorId: (row.mandor_id as string) ?? null,
-      notes: (row.notes as string) ?? '',
-      progressPercent: Number(row.progress_percentage ?? 0),
-      photoPaths: ((row.photo_paths as unknown[]) ?? []).map(String),
-      createdAt: row.created_at as string,
-    }));
+    return await cachedFetch(
+      scopedKey(`logs:${projectId}`, uid),
+      LIST_TTL_MS,
+      async () => {
+        const { data, error } = await supabase
+          .from('project_logs')
+          .select('id, project_id, mandor_id, notes, progress_percentage, photo_paths, created_at')
+          .eq('project_id', projectId)
+          .order('progress_percentage', { ascending: false })
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        return (data ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id as string,
+          projectId: row.project_id as string,
+          mandorId: (row.mandor_id as string) ?? null,
+          notes: (row.notes as string) ?? '',
+          progressPercent: Number(row.progress_percentage ?? 0),
+          photoPaths: ((row.photo_paths as unknown[]) ?? []).map(String),
+          createdAt: row.created_at as string,
+        }));
+      },
+      { force: opts?.force, staleTtlMs: LIST_STALE_MS },
+    );
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal memuat laporan harian.'));
   }
@@ -666,6 +755,7 @@ export async function submitDailyLog(params: {
       photo_paths: uploadedPaths,
     });
     if (error) throw error;
+    invalidateCache(scopedKey(`logs:${params.projectId}`, user.id));
   } catch (e) {
     const raw =
       e instanceof Error
@@ -690,6 +780,7 @@ export async function updateProjectStatus(
     }
     const { error } = await supabase.from('projects').update(payload).eq('id', projectId);
     if (error) throw error;
+    dropListCache(await currentUid(), projectId);
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal memperbarui status proyek.'));
   }
@@ -701,16 +792,7 @@ export interface UnitOption {
   category: string;
 }
 
-export async function fetchUnits(): Promise<UnitOption[]> {
-  try {
-    const { data, error } = await supabase
-      .from('units')
-      .select('code, name, category')
-      .order('category', { ascending: true });
-    if (error) throw error;
-    return (data ?? []) as UnitOption[];
-  } catch {
-    return [
+const FALLBACK_UNITS: UnitOption[] = [
       { code: 'm2', name: 'Meter Persegi', category: 'Luas' },
       { code: 'm3', name: 'Meter Kubik', category: 'Volume' },
       { code: 'm', name: 'Meter', category: 'Panjang' },
@@ -720,25 +802,56 @@ export async function fetchUnits(): Promise<UnitOption[]> {
       { code: 'lembar', name: 'Lembar', category: 'Material' },
       { code: 'unit', name: 'Unit', category: 'Material' },
       { code: 'ls', name: 'Lump Sum', category: 'Jasa' },
-    ];
+];
+
+export async function fetchUnits(): Promise<UnitOption[]> {
+  try {
+    return await cachedFetch(
+      'ref:units',
+      UNITS_TTL_MS,
+      async () => {
+        const { data, error } = await supabase
+          .from('units')
+          .select('code, name, category')
+          .order('category', { ascending: true });
+        if (error) throw error;
+        const rows = (data ?? []) as UnitOption[];
+        if (rows.length === 0) throw new Error('units empty');
+        return rows;
+      },
+      { staleTtlMs: UNITS_TTL_MS, cacheIf: (rows) => rows.length > 0 },
+    );
+  } catch {
+    return FALLBACK_UNITS;
   }
 }
 
 export async function getProfileNames(ids: string[]): Promise<Record<string, string>> {
-  if (ids.length === 0) return {};
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return {};
+  const uid = await currentUid();
+  const map: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const id of unique) {
+    const hit = getCached<string>(scopedKey(`name:${id}`, uid));
+    if (hit !== null) map[id] = hit;
+    else missing.push(id);
+  }
+  if (missing.length === 0) return map;
   try {
     const { data, error } = await supabase
       .from('profiles')
       .select('id, full_name')
-      .in('id', ids);
+      .in('id', missing);
     if (error) throw error;
-    const map: Record<string, string> = {};
     for (const row of data ?? []) {
-      map[row.id as string] = (row.full_name as string) ?? 'Pengguna';
+      const name = (row.full_name as string) ?? 'Pengguna';
+      map[row.id as string] = name;
+      setCached(scopedKey(`name:${row.id as string}`, uid), name, NAME_TTL_MS, NAME_TTL_MS);
     }
     return map;
   } catch {
-    return {};
+    return map;
   }
 }
 
@@ -941,66 +1054,128 @@ export interface ChatMessage {
   imageUrl?: string | null;
 }
 
-export async function fetchChatMessages(projectId: string): Promise<ChatMessage[]> {
-  const { data, error } = await supabase
+export interface FetchChatOptions {
+  /** Ambil halaman lebih lama dari timestamp ini (ISO). Tidak masuk cache halaman terbaru. */
+  before?: string;
+  force?: boolean;
+}
+
+export function peekChatMessages(projectId: string): ChatMessage[] | null {
+  return peekCached<ChatMessage[]>(scopedKey(`chat:${projectId}:latest`, cacheUserId()));
+}
+
+function mapChatRow(row: Record<string, unknown>, names: Record<string, string>): ChatMessage {
+  const senderId = row.sender_id as string;
+  return {
+    id: row.id as string,
+    projectId: row.project_id as string,
+    senderId,
+    senderName: names[senderId] ?? null,
+    messageType: (row.message_type as string) ?? 'text',
+    content: (row.content as string) ?? '',
+    quotationId: (row.quotation_id as string) ?? null,
+    createdAt: row.created_at as string,
+    seen: Boolean(row.seen),
+  };
+}
+
+async function attachChatImageUrls(list: ChatMessage[]): Promise<void> {
+  const missing: string[] = [];
+  for (const message of list) {
+    if (message.messageType !== 'image' || !message.content) continue;
+    const hit = getCached<string>(`chatSigned:${message.content}`);
+    if (hit) {
+      message.imageUrl = hit;
+      continue;
+    }
+    missing.push(message.content);
+  }
+  const unique = [...new Set(missing)];
+  if (unique.length === 0) return;
+  try {
+    const { data, error } = await supabase.storage.from('chat-images').createSignedUrls(unique, 3600);
+    if (error) throw error;
+    const byPath = new Map<string, string>();
+    for (const item of data ?? []) {
+      if (!item.path || !item.signedUrl || item.error) continue;
+      byPath.set(item.path, item.signedUrl);
+      setCached(`chatSigned:${item.path}`, item.signedUrl, SIGNED_URL_TTL_MS, 10 * 60 * 1000);
+    }
+    for (const message of list) {
+      if (message.messageType !== 'image' || !message.content || message.imageUrl) continue;
+      message.imageUrl = byPath.get(message.content) ?? null;
+    }
+  } catch {
+    for (const message of list) {
+      if (message.messageType === 'image' && message.imageUrl === undefined) message.imageUrl = null;
+    }
+  }
+}
+
+async function loadChatPage(projectId: string, before?: string): Promise<ChatMessage[]> {
+  let query = supabase
     .from('chat_messages')
-    .select('*')
+    .select(CHAT_COLUMNS)
     .eq('project_id', projectId)
-    .order('created_at', { ascending: true });
-  if (error) throw new Error(friendlyError(error, 'Gagal memuat percakapan.'));
-
-  const rows = (data ?? []) as Record<string, unknown>[];
-  const names = await getProfileNames([
-    ...new Set(rows.map((r) => r.sender_id as string)),
-  ]);
-
-  const list: ChatMessage[] = rows.map((r) => ({
-    id: r.id as string,
-    projectId: r.project_id as string,
-    senderId: r.sender_id as string,
-    senderName: names[r.sender_id as string] ?? null,
-    messageType: (r.message_type as string) ?? 'text',
-    content: (r.content as string) ?? '',
-    quotationId: (r.quotation_id as string) ?? null,
-    createdAt: r.created_at as string,
-    seen: Boolean(r.seen),
-  }));
-
-  // Resolve signed URL untuk pesan gambar secara paralel
-  await Promise.all(
-    list.map(async (m) => {
-      if (m.messageType !== 'image' || !m.content) return;
-      try {
-        const { data } = await supabase.storage
-          .from('chat-images')
-          .createSignedUrl(m.content, 3600);
-        m.imageUrl = data?.signedUrl ?? null;
-      } catch {
-        m.imageUrl = null;
-      }
-    }),
-  );
-
+    .order('created_at', { ascending: false })
+    .limit(CHAT_PAGE_SIZE);
+  if (before) query = query.lt('created_at', before);
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = ((data ?? []) as Record<string, unknown>[]).reverse();
+  const names = await getProfileNames(rows.map((row) => row.sender_id as string));
+  const list = rows.map((row) => mapChatRow(row, names));
+  await attachChatImageUrls(list);
   return list;
 }
 
-export async function sendChatMessage(projectId: string, content: string): Promise<void> {
-  const trimmed = sanitizeText(content, 2000);
-  if (!trimmed) return;
+export async function fetchChatMessages(
+  projectId: string,
+  opts?: FetchChatOptions,
+): Promise<ChatMessage[]> {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
+    if (opts?.before) return await loadChatPage(projectId, opts.before);
+    const uid = await currentUid();
+    return await cachedFetch(
+      scopedKey(`chat:${projectId}:latest`, uid),
+      CHAT_TTL_MS,
+      () => loadChatPage(projectId),
+      { force: opts?.force, staleTtlMs: CHAT_STALE_MS },
+    );
+  } catch (e) {
+    throw new Error(friendlyError(e, 'Gagal memuat percakapan.'));
+  }
+}
 
-    const { error } = await supabase.from('chat_messages').insert({
+async function insertChatRow(row: {
+  project_id: string;
+  sender_id: string;
+  message_type: 'text' | 'image';
+  content: string;
+}): Promise<ChatMessage> {
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .insert(row)
+    .select(CHAT_COLUMNS)
+    .single();
+  if (error) throw error;
+  invalidateCache(scopedKey(`chat:${row.project_id}`, row.sender_id));
+  return mapChatRow(data as Record<string, unknown>, {});
+}
+
+export async function sendChatMessage(projectId: string, content: string): Promise<ChatMessage> {
+  const trimmed = sanitizeText(content, 3000);
+  if (!trimmed) throw new Error('Pesan kosong.');
+  try {
+    const user = await requireSessionUser();
+    return await insertChatRow({
       project_id: projectId,
       sender_id: user.id,
       message_type: 'text',
       content: trimmed,
     });
-    if (error) throw error;
   } catch (e) {
+    if (e instanceof Error && e.message === 'Pesan kosong.') throw e;
     throw new Error(friendlyError(e, 'Gagal mengirim pesan.'));
   }
 }
@@ -1008,39 +1183,42 @@ export async function sendChatMessage(projectId: string, content: string): Promi
 export async function sendChatImageMessage(
   projectId: string,
   imageUri: string,
-): Promise<void> {
+): Promise<ChatMessage> {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) throw new Error('Sesi berakhir. Silakan login kembali.');
-
+    const user = await requireSessionUser();
     const bytes = await imageUriToBytes(imageUri);
     const path = `${projectId}/${user.id}/${Date.now()}.jpg`;
     const { error: upErr } = await supabase.storage
       .from('chat-images')
       .upload(path, bytes, { contentType: 'image/jpeg' });
     if (upErr) throw upErr;
-
-    const { error } = await supabase.from('chat_messages').insert({
+    return await insertChatRow({
       project_id: projectId,
       sender_id: user.id,
       message_type: 'image',
       content: path,
     });
-    if (error) throw error;
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal mengirim gambar.'));
   }
 }
 
-/** Ambil signed URL untuk satu path gambar chat */
+/** Ambil signed URL untuk satu path gambar chat. Hasil di-cache sampai mendekati masa berlaku. */
 export async function getChatImageSignedUrl(path: string): Promise<string | null> {
+  if (!path) return null;
+  const hit = getCached<string>(`chatSigned:${path}`);
+  if (hit) return hit;
   try {
-    const { data } = await supabase.storage
-      .from('chat-images')
-      .createSignedUrl(path, 3600);
-    return data?.signedUrl ?? null;
+    return await cachedFetch(
+      `chatSigned:${path}`,
+      SIGNED_URL_TTL_MS,
+      async () => {
+        const { data, error } = await supabase.storage.from('chat-images').createSignedUrl(path, 3600);
+        if (error) throw error;
+        return data?.signedUrl ?? '';
+      },
+      { cacheIf: (url) => url.length > 0, staleTtlMs: 10 * 60 * 1000 },
+    ).then((url) => url || null);
   } catch {
     return null;
   }
@@ -1048,11 +1226,7 @@ export async function getChatImageSignedUrl(path: string): Promise<string | null
 
 export async function fetchUnreadChatCount(projectId: string): Promise<number> {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return 0;
-
+    const user = await requireSessionUser();
     const { count, error } = await supabase
       .from('chat_messages')
       .select('id', { count: 'exact', head: true })
@@ -1066,13 +1240,11 @@ export async function fetchUnreadChatCount(projectId: string): Promise<number> {
   }
 }
 
-export async function markChatMessagesSeen(projectId: string): Promise<void> {
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
+const seenTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+async function markChatMessagesSeenNow(projectId: string): Promise<void> {
+  try {
+    const user = await requireSessionUser();
     await supabase
       .from('chat_messages')
       .update({ seen: true })
@@ -1082,6 +1254,19 @@ export async function markChatMessagesSeen(projectId: string): Promise<void> {
   } catch {
     // Non-blocking
   }
+}
+
+/** Gabungkan beberapa event buka/realtime jadi satu UPDATE. */
+export function markChatMessagesSeen(projectId: string): void {
+  const existing = seenTimers.get(projectId);
+  if (existing) clearTimeout(existing);
+  seenTimers.set(
+    projectId,
+    setTimeout(() => {
+      seenTimers.delete(projectId);
+      void markChatMessagesSeenNow(projectId);
+    }, 400),
+  );
 }
 
 export interface ProjectExpense {

@@ -19,7 +19,7 @@ import { useAuth } from '../lib/auth';
 import GradientHeader from '../components/GradientHeader';
 import FadeImage from '../components/FadeImage';
 import FadeSlideIn from '../components/FadeSlideIn';
-import PressableButton from '../components/PressableButton';
+import MorphingLoadingButton, { type MorphButtonState } from '../components/MorphingLoadingButton';
 
 export default function ProfileScreen() {
   const { profile, refreshProfile } = useAuth();
@@ -28,9 +28,16 @@ export default function ProfileScreen() {
   const [phone, setPhone] = useState('');
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [btnState, setBtnState] = useState<MorphButtonState>('idle');
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const initializedRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const displayName = profile?.fullName || '';
 
@@ -89,7 +96,7 @@ export default function ProfileScreen() {
   };
 
   const save = async () => {
-    if (isSaving) return;
+    if (btnState !== 'idle') return;
     const name = fullName.trim();
     const normalized = normalizeIndonesianPhone(phone);
 
@@ -102,16 +109,19 @@ export default function ProfileScreen() {
       return;
     }
 
-    setIsSaving(true);
+    setBtnState('loading');
     setMessage(null);
     try {
       await updateProfile({ fullName: name, phone: normalized });
       await refreshProfile();
+      if (!isMountedRef.current) return;
       setMessage({ text: 'Profil berhasil diperbarui.', error: false });
+      setBtnState('success');
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (isMountedRef.current) setBtnState('idle');
     } catch (e) {
       setMessage({ text: e instanceof Error ? e.message : 'Gagal memperbarui profil.', error: true });
-    } finally {
-      setIsSaving(false);
+      if (isMountedRef.current) setBtnState('idle');
     }
   };
 
@@ -197,17 +207,14 @@ export default function ProfileScreen() {
           Email tidak dapat diubah. Masuk dengan email lain untuk memakai akun berbeda.
         </Text>
 
-        <PressableButton
+        <MorphingLoadingButton
+          state={btnState}
+          idleText="Simpan Perubahan"
+          successText="Perubahan tersimpan"
           onPress={save}
-          disabled={isSaving || !isDirty}
+          disabled={!isDirty}
           style={{ marginTop: 8 }}
-        >
-          {isSaving ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <Text style={styles.btnText}>Simpan Perubahan</Text>
-          )}
-        </PressableButton>
+        />
 
         <View style={styles.divider} />
         <Text style={styles.sectionTitle}>Keamanan</Text>
@@ -338,10 +345,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Colors.darkNavy,
     fontWeight: '600',
-  },
-  btnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
   },
 });

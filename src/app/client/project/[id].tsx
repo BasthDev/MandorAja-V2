@@ -151,12 +151,20 @@ export default function ProjectDetailScreen() {
   };
 
   const pickProofFromGallery = async (pay: ProjectPayment) => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.7,
-    });
-    if (!res.canceled && res.assets[0]) {
-      await uploadProofUri(pay, res.assets[0].uri);
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.7,
+      });
+      if (!res.canceled && res.assets[0]) {
+        await uploadProofUri(pay, res.assets[0].uri);
+      }
+    } catch (e) {
+      showPopup({
+        type: 'error',
+        title: 'Gagal',
+        message: e instanceof Error ? e.message : 'Gagal membuka galeri.',
+      });
     }
   };
 

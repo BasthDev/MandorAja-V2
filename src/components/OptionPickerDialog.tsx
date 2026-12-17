@@ -43,7 +43,7 @@ export default function OptionPickerDialog({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <FadeSlideIn beginY={12} duration={200} style={styles.dialogWrap}>
           <View style={styles.card}>
@@ -57,9 +57,8 @@ export default function OptionPickerDialog({
                       key={oi}
                       onPress={() => {
                         onClose();
-                        // Tunggu Modal selesai dismiss sebelum launch picker,
-                        // supaya activity baru (kamera/galeri) tidak bentrok
-                        setTimeout(() => opt.onPress(), 300);
+                        // Beri jeda singkat agar Modal selesai unmount sebelum launch picker/kamera
+                        setTimeout(() => opt.onPress(), 120);
                       }}
                       style={[
                         styles.optionCard,
@@ -97,7 +96,7 @@ export default function OptionPickerDialog({
                 <Pressable
                   onPress={() => {
                     onClose();
-                    setTimeout(() => onSecondaryPress(), 300);
+                    setTimeout(() => onSecondaryPress(), 120);
                   }}
                   style={[styles.actionBtn, styles.secondaryBtn]}
                 >

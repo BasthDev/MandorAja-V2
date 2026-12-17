@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,18 +15,25 @@ import { changePassword } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import GradientHeader from '../components/GradientHeader';
 import FadeSlideIn from '../components/FadeSlideIn';
-import PressableButton from '../components/PressableButton';
+import MorphingLoadingButton, { type MorphButtonState } from '../components/MorphingLoadingButton';
 
 export default function ChangePasswordScreen() {
   const { profile } = useAuth();
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [isChangingPw, setIsChangingPw] = useState(false);
+  const [btnState, setBtnState] = useState<MorphButtonState>('idle');
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const changePw = async () => {
-    if (isChangingPw || !profile?.email) return;
+    if (btnState !== 'idle' || !profile?.email) return;
 
     if (oldPassword.length === 0) {
       setMessage({ text: 'Masukkan password lama Anda.', error: true });
@@ -46,7 +52,7 @@ export default function ChangePasswordScreen() {
       return;
     }
 
-    setIsChangingPw(true);
+    setBtnState('loading');
     setMessage(null);
     try {
       await changePassword({
@@ -54,14 +60,17 @@ export default function ChangePasswordScreen() {
         oldPassword,
         newPassword,
       });
+      if (!isMountedRef.current) return;
       setOldPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setMessage({ text: 'Password berhasil diperbarui.', error: false });
+      setBtnState('success');
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (isMountedRef.current) setBtnState('idle');
     } catch (e) {
       setMessage({ text: e instanceof Error ? e.message : 'Gagal mengganti password.', error: true });
-    } finally {
-      setIsChangingPw(false);
+      if (isMountedRef.current) setBtnState('idle');
     }
   };
 
@@ -95,13 +104,13 @@ export default function ChangePasswordScreen() {
           onChangeText={setConfirmPassword}
         />
 
-        <PressableButton onPress={changePw} disabled={isChangingPw} style={{ marginTop: 50 }}>
-          {isChangingPw ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <Text style={styles.btnText}>Simpan Password</Text>
-          )}
-        </PressableButton>
+        <MorphingLoadingButton
+          state={btnState}
+          idleText="Simpan Password"
+          successText="Password tersimpan"
+          onPress={changePw}
+          style={{ marginTop: 50 }}
+        />
         </FadeSlideIn>
       </ScrollView>
     </LinearGradient>
@@ -177,10 +186,5 @@ const styles = StyleSheet.create({
   input: {
     backgroundColor: '#fff',
     marginTop: 12,
-  },
-  btnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
   },
 });

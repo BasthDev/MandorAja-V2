@@ -22,6 +22,7 @@ import ChatBubble, { type ChatBubbleItem } from '../../components/ChatBubble';
 import CameraCapture from '../../components/CameraCapture';
 import OptionPickerDialog from '../../components/OptionPickerDialog';
 import PhotoViewer from '../../components/PhotoViewer';
+import { showPopup } from '../../components/Popup';
 import { supabase } from '../../lib/supabase';
 import {
   CHAT_PAGE_SIZE,
@@ -466,14 +467,22 @@ export default function ChatScreen() {
     !!project && !!meId && (project.clientId === meId || project.mandorId === meId);
 
   const pickFromGallery = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      selectionLimit: 5,
-      quality: 0.8,
-    });
-    if (!res.canceled && res.assets.length > 0) {
-      void handlePickImages(res.assets.slice(0, 5).map((a) => a.uri));
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 5,
+        quality: 0.8,
+      });
+      if (!res.canceled && res.assets.length > 0) {
+        void handlePickImages(res.assets.slice(0, 5).map((a) => a.uri));
+      }
+    } catch (e) {
+      showPopup({
+        type: 'error',
+        title: 'Gagal',
+        message: e instanceof Error ? e.message : 'Gagal membuka galeri.',
+      });
     }
   };
 

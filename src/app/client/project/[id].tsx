@@ -27,6 +27,7 @@ import {
 } from '../../../lib/api';
 import { supabase } from '../../../lib/supabase';
 import GradientHeader from '../../../components/GradientHeader';
+import CameraCapture from '../../../components/CameraCapture';
 import OptionPickerDialog from '../../../components/OptionPickerDialog';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
@@ -45,6 +46,7 @@ export default function ProjectDetailScreen() {
   const [payments, setPayments] = useState<ProjectPayment[]>([]);
   const [uploadingPaymentId, setUploadingPaymentId] = useState<string | null>(null);
   const [proofPickerPayment, setProofPickerPayment] = useState<ProjectPayment | null>(null);
+  const [cameraPayment, setCameraPayment] = useState<ProjectPayment | null>(null);
   const [proofUrls, setProofUrls] = useState<Record<string, string>>({});
   const [unreadChat, setUnreadChat] = useState(0);
 
@@ -145,18 +147,6 @@ export default function ProjectDetailScreen() {
       showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal mengunggah bukti transfer' });
     } finally {
       setUploadingPaymentId(null);
-    }
-  };
-
-  const pickProofFromCamera = async (pay: ProjectPayment) => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
-      return;
-    }
-    const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
-    if (!res.canceled && res.assets[0]) {
-      await uploadProofUri(pay, res.assets[0].uri);
     }
   };
 
@@ -398,7 +388,7 @@ export default function ProjectDetailScreen() {
                 {
                   label: 'Kamera',
                   icon: 'camera',
-                  onPress: () => void pickProofFromCamera(proofPickerPayment),
+                  onPress: () => setCameraPayment(proofPickerPayment),
                 },
                 {
                   label: 'Galeri',
@@ -408,6 +398,17 @@ export default function ProjectDetailScreen() {
               ]
             : []
         }
+      />
+      <CameraCapture
+        visible={cameraPayment !== null}
+        remaining={1}
+        onClose={() => setCameraPayment(null)}
+        onDone={(taken) => {
+          const target = cameraPayment;
+          if (target && taken[0]?.uri) {
+            void uploadProofUri(target, taken[0].uri);
+          }
+        }}
       />
     </LinearGradient>
   );

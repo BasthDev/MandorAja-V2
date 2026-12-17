@@ -45,7 +45,7 @@ export default function OptionPickerDialog({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <FadeSlideIn beginY={12} duration={200}>
+        <FadeSlideIn beginY={12} duration={200} style={styles.dialogWrap}>
           <View style={styles.card}>
             <Text style={styles.title}>{title}</Text>
             {message ? <Text style={styles.message}>{message}</Text> : null}
@@ -120,6 +120,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 32,
   },
+  dialogWrap: {
+    width: '100%',
+  },
   card: {
     width: '100%',
     backgroundColor: '#fff',
@@ -140,10 +143,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   options: {
+    width: '100%',
     marginTop: 16,
     gap: 10,
   },
   optionRow: {
+    width: '100%',
     flexDirection: 'row',
     gap: 10,
   },

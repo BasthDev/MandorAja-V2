@@ -257,24 +257,26 @@ export default function ChatScreen() {
     void deliver(optimistic);
   };
 
-  const handlePickImage = async (uri: string) => {
-    if (!projectId || !meId) return;
-    const tempId = `temp-${Date.now()}`;
-    const optimistic: LocalChatMessage = {
-      id: tempId,
+  const handlePickImages = async (uris: string[]) => {
+    if (!projectId || !meId || uris.length === 0) return;
+    const now = Date.now();
+    const optimistics: LocalChatMessage[] = uris.slice(0, 5).map((uri, idx) => ({
+      id: `temp-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       projectId,
       senderId: meId,
       senderName: 'Anda',
       messageType: 'image',
       content: '',
       quotationId: null,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(now + idx).toISOString(),
       seen: false,
       status: 'sending',
       localUri: uri,
-    };
-    setMessages((prev) => [...prev, optimistic]);
-    void deliver(optimistic);
+    }));
+    setMessages((prev) => [...prev, ...optimistics]);
+    for (const msg of optimistics) {
+      void deliver(msg);
+    }
   };
 
   const handleResend = (msg: LocalChatMessage) => {
@@ -466,10 +468,12 @@ export default function ChatScreen() {
   const pickFromGallery = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: 5,
       quality: 0.8,
     });
-    if (!res.canceled && res.assets[0]) {
-      void handlePickImage(res.assets[0].uri);
+    if (!res.canceled && res.assets.length > 0) {
+      void handlePickImages(res.assets.slice(0, 5).map((a) => a.uri));
     }
   };
 
@@ -611,10 +615,12 @@ export default function ChatScreen() {
 
       <CameraCapture
         visible={cameraVisible}
-        remaining={1}
+        remaining={5}
         onClose={() => setCameraVisible(false)}
         onDone={(taken) => {
-          if (taken[0]?.uri) void handlePickImage(taken[0].uri);
+          if (taken.length > 0) {
+            void handlePickImages(taken.map((p) => p.uri));
+          }
         }}
       />
 

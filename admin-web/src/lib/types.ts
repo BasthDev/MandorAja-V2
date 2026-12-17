@@ -51,8 +51,12 @@ export interface PaymentRow {
   termin_name: string;
   amount: number;
   proof_image_path: string | null;
-  status: 'unpaid' | 'pending_verification' | 'verified' | 'rejected' | string;
+  upload_attempt_count?: number;
+  status: 'unpaid' | 'pending_verification' | 'verified' | 'rejected' | 'refunded' | 'cancelled' | string;
   rejection_reason: string | null;
+  refund_notes?: string | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
   created_at?: string;
 }
 
@@ -68,16 +72,28 @@ export interface QuotationItem {
   weight_percent?: number;
 }
 
+export interface TerminPlanItem {
+  termin_name?: string;
+  name?: string;
+  percent?: number;
+  amount_idr?: number;
+}
+
 export interface QuotationRow {
   id: string;
   project_id: string;
+  version?: number;
   base_amount: number;
   fee_type: 'percentage' | 'flat';
   fee_value: number;
   service_fee: number;
   total_amount: number;
+  termin_plan?: TerminPlanItem[] | null;
+  estimated_days?: number | null;
+  revision_notes?: string | null;
   admin_approved: boolean;
   status: string;
+  created_at?: string;
   items?: QuotationItem[];
 }
 
@@ -145,6 +161,8 @@ export interface ExpenseRow {
   amount: number;
   receipt_path: string | null;
   status: 'pending' | 'approved' | 'rejected' | string;
+  approved_by?: string | null;
+  reviewed_at?: string | null;
   created_at: string;
 }
 

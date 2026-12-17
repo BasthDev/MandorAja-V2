@@ -24,7 +24,7 @@ export default function ProjectsPage({
     <div className="bg-white rounded-2xl border border-slate-200/70 shadow-xs overflow-hidden">
       <div className="p-4 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {(['all', 'pending_survey', 'negotiating', 'awaiting_dp', 'in_progress', 'completed'] as const).map((st) => (
+          {(['all', 'pending_survey', 'negotiating', 'awaiting_dp', 'in_progress', 'completed', 'cancelled'] as const).map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}

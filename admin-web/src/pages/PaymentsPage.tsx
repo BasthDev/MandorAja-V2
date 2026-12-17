@@ -39,7 +39,13 @@ export default function PaymentsPage({
   onRejectPayment: (pay: PaymentRow) => void;
   onReviewExpense: (exp: ExpenseRow, approve: boolean) => void;
 }) {
-  const pendingQuotations = quotations.filter((q) => !q.admin_approved);
+  const pendingQuotations = quotations.filter(
+    (q) =>
+      !q.admin_approved &&
+      q.status !== 'superseded' &&
+      q.status !== 'cancelled' &&
+      q.status !== 'approved',
+  );
   const pendingPayments = payments.filter((p) => p.status === 'pending_verification');
   const awaitingDp = projects.filter((p) => p.status === 'awaiting_dp');
   const pendingExpenses = expenses.filter((e) => e.status === 'pending');
@@ -74,17 +80,32 @@ export default function PaymentsPage({
                   ? Math.round((base * cfg.value) / 100)
                   : Math.round(cfg.value);
               const total = base + serviceFee;
+              const isRevision = q.status === 'revision_requested' || Number(q.version ?? 1) > 1;
 
               return (
                 <div key={q.id} className="py-4 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-slate-900">
+                      <p className="font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
                         {proj?.title ?? q.project_id}
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                          Versi {q.version ?? 1}
+                        </span>
+                        {isRevision && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-50 text-violet-700 border border-violet-200">
+                            Hasil Revisi
+                          </span>
+                        )}
                       </p>
                       <p className="text-xs text-slate-500">
                         RAB Modal Mandor: Rp {base.toLocaleString('id-ID')}
+                        {q.estimated_days ? ` • Est. ${q.estimated_days} hari` : ''}
                       </p>
+                      {q.revision_notes && (
+                        <p className="text-xs text-violet-700 bg-violet-50 border border-violet-100 rounded-lg px-2.5 py-1.5 mt-1.5 inline-block">
+                          Catatan revisi klien: {q.revision_notes}
+                        </p>
+                      )}
                     </div>
                     <div className="text-right">
                       <p className="text-xs text-slate-500">Total ke Client</p>
@@ -147,11 +168,11 @@ export default function PaymentsPage({
       <div className="bg-white rounded-2xl border border-slate-200/70 p-5 shadow-xs space-y-4">
         <div className="flex items-center gap-2 text-slate-900 font-semibold">
           <AlertCircle className="w-5 h-5 text-purple-600" />
-          <h2>Antrean Verifikasi DP</h2>
+          <h2>Verifikasi Pembayaran Termin</h2>
         </div>
         <div className="divide-y divide-slate-100">
           {pendingPayments.length === 0 ? (
-            <p className="text-sm text-slate-500 py-6 text-center">Tidak ada bukti DP yang menunggu verifikasi.</p>
+            <p className="text-sm text-slate-500 py-6 text-center">Tidak ada bukti pembayaran yang menunggu verifikasi.</p>
           ) : (
             pendingPayments.map((pay) => {
               const proj = projects.find((p) => p.id === pay.project_id);
@@ -171,6 +192,8 @@ export default function PaymentsPage({
                       </p>
                       <p className="text-xs text-slate-500">
                         {pay.termin_name} • Rp {Number(pay.amount).toLocaleString('id-ID')}
+                        {Number(pay.upload_attempt_count ?? 0) > 0 &&
+                          ` • Upload ke-${Number(pay.upload_attempt_count)}`}
                       </p>
                     </div>
                   </div>

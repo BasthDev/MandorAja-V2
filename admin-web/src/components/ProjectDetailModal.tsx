@@ -1,8 +1,17 @@
 import type { ReactNode } from 'react';
-import { X, MapPin, User, HardHat, FileText, Image as ImageIcon, Wallet, Banknote } from 'lucide-react';
+import { X, MapPin, User, HardHat, FileText, Image as ImageIcon, Wallet, Banknote, Receipt } from 'lucide-react';
 import StorageGallery from './StorageGallery';
 import PaymentProofThumb from './PaymentProofThumb';
-import { STATUS_META, type DailyLogRow, type ExpenseRow, type PaymentRow, type ProfileRow, type ProjectRow, type QuotationRow } from '../lib/types';
+import {
+  EXPENSE_TYPE_LABEL,
+  STATUS_META,
+  type DailyLogRow,
+  type ExpenseRow,
+  type PaymentRow,
+  type ProfileRow,
+  type ProjectRow,
+  type QuotationRow,
+} from '../lib/types';
 
 const PAYMENT_STATUS_META: Record<string, { label: string; cls: string }> = {
   unpaid: { label: 'Belum Bayar', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
@@ -22,6 +31,20 @@ function SectionTitle({ icon, children }: { icon: ReactNode; children: ReactNode
   );
 }
 
+const QUOTATION_STATUS_META: Record<string, { label: string; cls: string }> = {
+  sent: { label: 'Terkirim ke Klien', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  approved: { label: 'Disetujui Klien', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  revision_requested: { label: 'Revisi Diminta', cls: 'bg-violet-50 text-violet-700 border-violet-200' },
+  superseded: { label: 'Digantikan', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
+  cancelled: { label: 'Dibatalkan', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+};
+
+const EXPENSE_STATUS_META: Record<string, { label: string; cls: string }> = {
+  pending: { label: 'Menunggu', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+  approved: { label: 'Disetujui', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  rejected: { label: 'Ditolak', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+};
+
 export default function ProjectDetailModal({
   project,
   quotations,
@@ -29,6 +52,7 @@ export default function ProjectDetailModal({
   payments,
   expenses,
   users,
+  onReviewExpense,
   onClose,
 }: {
   project: ProjectRow;
@@ -37,13 +61,24 @@ export default function ProjectDetailModal({
   payments: PaymentRow[];
   expenses: ExpenseRow[];
   users: ProfileRow[];
+  onReviewExpense?: (exp: ExpenseRow, approve: boolean) => void;
   onClose: () => void;
 }) {
-  const q = quotations.find((item) => item.project_id === project.id);
+  // Quotation bisa punya banyak versi (revisi RAB) — selalu ambil versi terbaru.
+  const projectQuotations = quotations
+    .filter((item) => item.project_id === project.id)
+    .sort(
+      (a, b) =>
+        Number(b.version ?? 0) - Number(a.version ?? 0) ||
+        new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime(),
+    );
+  const q = projectQuotations[0];
   const projLogs = dailyLogs
     .filter((l) => l.project_id === project.id)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-  const projPayments = payments.filter((p) => p.project_id === project.id);
+  const projPayments = payments
+    .filter((p) => p.project_id === project.id)
+    .sort((a, b) => Number(a.termin_order ?? 0) - Number(b.termin_order ?? 0));
   const projExpenses = expenses.filter((e) => e.project_id === project.id);
   const surveyPhotos = project.photo_paths ?? [];
 
@@ -154,11 +189,25 @@ export default function ProjectDetailModal({
           <div className="flex items-center justify-between">
             <SectionTitle icon={<FileText className="w-4 h-4" />}>Rincian RAB & List Bahan</SectionTitle>
             {q && (
-              <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                q.admin_approved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-              }`}>
-                {q.admin_approved ? 'Sudah Diterbitkan ke Client' : 'Menunggu Review Admin'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                  Versi {q.version ?? 1}
+                  {projectQuotations.length > 1 ? ` dari ${projectQuotations.length}` : ''}
+                </span>
+                {(() => {
+                  const meta = QUOTATION_STATUS_META[q.status] ?? {
+                    label: q.admin_approved ? 'Sudah Diterbitkan' : 'Menunggu Review Admin',
+                    cls: q.admin_approved
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200',
+                  };
+                  return (
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${meta.cls}`}>
+                      {meta.label}
+                    </span>
+                  );
+                })()}
+              </div>
             )}
           </div>
           {!q ? (
@@ -199,13 +248,39 @@ export default function ProjectDetailModal({
                 </table>
               </div>
 
+              {q.revision_notes && (
+                <p className="text-xs text-violet-700 bg-violet-50 border border-violet-100 rounded-lg px-3 py-2">
+                  <span className="font-semibold">Catatan revisi klien:</span> {q.revision_notes}
+                </p>
+              )}
+
+              {(q.termin_plan ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {(q.termin_plan ?? []).map((t, i) => (
+                    <span
+                      key={i}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white border border-slate-200 text-slate-600"
+                    >
+                      {t.termin_name ?? t.name ?? `Termin ${i + 1}`}
+                      {t.percent != null ? ` (${t.percent}%)` : ''}
+                      {t.amount_idr != null
+                        ? ` • Rp ${Number(t.amount_idr).toLocaleString('id-ID')}`
+                        : ''}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="bg-slate-50 rounded-xl p-4 space-y-1.5 text-sm">
                 <div className="flex justify-between text-slate-600">
                   <span>RAB Modal Mandor</span>
                   <span>Rp {Number(q.base_amount || 0).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between text-slate-600">
-                  <span>Biaya Jasa ({q.fee_type === 'percentage' ? `${q.fee_value}%` : 'Flat'})</span>
+                  <span>
+                    Biaya Jasa ({q.fee_type === 'percentage' ? `${q.fee_value}%` : 'Flat'})
+                    {q.estimated_days ? ` • Est. ${q.estimated_days} hari` : ''}
+                  </span>
                   <span>Rp {Number(q.service_fee || 0).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between font-bold text-slate-900 pt-2 border-t border-slate-200/70 text-base">
@@ -281,11 +356,82 @@ export default function ProjectDetailModal({
                       <p className="text-xs text-slate-500">
                         Rp {Number(pay.amount).toLocaleString('id-ID')}
                         {pay.rejection_reason ? ` • ${pay.rejection_reason}` : ''}
+                        {Number(pay.upload_attempt_count ?? 0) > 0 &&
+                          ` • Upload ke-${Number(pay.upload_attempt_count)}`}
                       </p>
                     </div>
                     <span className={`px-2.5 py-1 rounded-full text-xs font-medium border whitespace-nowrap ${meta.cls}`}>
                       {meta.label}
                     </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Pengajuan Biaya */}
+        <section className="space-y-3">
+          <SectionTitle icon={<Receipt className="w-4 h-4" />}>Pengajuan Biaya Mandor</SectionTitle>
+          {projExpenses.length === 0 ? (
+            <p className="text-sm text-slate-500 py-1">Belum ada pengajuan biaya.</p>
+          ) : (
+            <div className="space-y-2">
+              {projExpenses.map((exp) => {
+                const meta = EXPENSE_STATUS_META[exp.status] ?? {
+                  label: exp.status,
+                  cls: 'bg-slate-100 text-slate-600 border-slate-200',
+                };
+                const mandor = users.find((u) => u.id === exp.requested_by);
+                return (
+                  <div
+                    key={exp.id}
+                    className="flex items-center gap-4 border border-slate-200/70 rounded-xl p-3"
+                  >
+                    {exp.receipt_path ? (
+                      <StorageGallery
+                        bucket="expense-receipts"
+                        paths={[exp.receipt_path]}
+                        thumbClass="w-16 h-16"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-lg bg-slate-100 flex items-center justify-center text-slate-400 text-[10px] shrink-0">
+                        No Struk
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-900">
+                        {EXPENSE_TYPE_LABEL[exp.expense_type] ?? exp.expense_type} • Rp{' '}
+                        {Number(exp.amount).toLocaleString('id-ID')}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {mandor?.full_name ?? 'Mandor'}
+                        {exp.reviewed_at
+                          ? ` • direview ${new Date(exp.reviewed_at).toLocaleDateString('id-ID')}`
+                          : ''}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">{exp.description}</p>
+                    </div>
+                    {exp.status === 'pending' && onReviewExpense ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() => onReviewExpense(exp, false)}
+                          className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg transition"
+                        >
+                          Tolak
+                        </button>
+                        <button
+                          onClick={() => onReviewExpense(exp, true)}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg transition"
+                        >
+                          Setujui
+                        </button>
+                      </div>
+                    ) : (
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-medium border whitespace-nowrap ${meta.cls}`}>
+                        {meta.label}
+                      </span>
+                    )}
                   </div>
                 );
               })}

@@ -145,10 +145,13 @@ export default function App() {
     // Jangan timpa surveyor_id yang sudah terisi — surveyor ≠ mandor.
     const existing = projects.find((p) => p.id === projectId);
     const surveyorUpdate = existing?.surveyor_id ? {} : { surveyor_id: mandorId };
+    // Hanya pending_survey → negotiating. Status lain dipertahankan:
+    // trigger state machine menolak transisi invalid (mis. in_progress → negotiating).
+    const nextStatus = existing?.status === 'pending_survey' ? 'negotiating' : existing?.status;
     if (supabase) {
       const { error } = await supabase
         .from('projects')
-        .update({ mandor_id: mandorId, ...surveyorUpdate, status: 'negotiating' })
+        .update({ mandor_id: mandorId, ...surveyorUpdate, ...(nextStatus ? { status: nextStatus } : {}) })
         .eq('id', projectId);
       if (error) {
         alert(`Gagal menugaskan mandor: ${error.message}`);
@@ -173,7 +176,8 @@ export default function App() {
         verified_by: session.user.id,
         verified_at: new Date().toISOString(),
       })
-      .eq('id', pay.id);
+      .eq('id', pay.id)
+      .eq('status', 'pending_verification');
     if (payErr) {
       alert(`Gagal verifikasi pembayaran: ${payErr.message}`);
       return;
@@ -198,7 +202,8 @@ export default function App() {
     const { error } = await supabase
       .from('payments')
       .update({ status: 'rejected', rejection_reason: reason || null })
-      .eq('id', pay.id);
+      .eq('id', pay.id)
+      .eq('status', 'pending_verification');
     if (error) {
       alert(`Gagal menolak pembayaran: ${error.message}`);
       return;
@@ -216,7 +221,8 @@ export default function App() {
         approved_by: session.user.id,
         reviewed_at: new Date().toISOString(),
       })
-      .eq('id', exp.id);
+      .eq('id', exp.id)
+      .eq('status', 'pending');
     if (error) {
       alert(`Gagal memproses pengajuan: ${error.message}`);
       return;
@@ -258,6 +264,15 @@ export default function App() {
         alert(`Gagal menerbitkan RAB: ${error.message}`);
         return;
       }
+      // Tandai quotation lain yang belum diterbitkan untuk proyek yang sama
+      // sebagai superseded — hanya versi terbaru yang boleh aktif.
+      await supabase
+        .from('quotations')
+        .update({ status: 'superseded' })
+        .eq('project_id', q.project_id)
+        .eq('admin_approved', false)
+        .neq('id', q.id)
+        .in('status', ['sent', 'revision_requested']);
       alert('RAB berhasil diterbitkan ke Client!');
       await fetchData();
     }
@@ -363,6 +378,7 @@ export default function App() {
           payments={payments}
           expenses={expenses}
           users={users}
+          onReviewExpense={handleReviewExpense}
           onClose={() => setSelectedProject(null)}
         />
       )}

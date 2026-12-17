@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -29,6 +28,8 @@ import {
 import { supabase } from '../../../lib/supabase';
 import GradientHeader from '../../../components/GradientHeader';
 import CameraCapture from '../../../components/CameraCapture';
+import OptionPickerDialog from '../../../components/OptionPickerDialog';
+import ImageConfirmDialog from '../../../components/ImageConfirmDialog';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
 import { showPopup } from '../../../components/Popup';
@@ -45,7 +46,9 @@ export default function ProjectDetailScreen() {
   const [quotation, setQuotation] = useState<ApprovedQuotation | null>(null);
   const [payments, setPayments] = useState<ProjectPayment[]>([]);
   const [uploadingPaymentId, setUploadingPaymentId] = useState<string | null>(null);
+  const [proofPickerPayment, setProofPickerPayment] = useState<ProjectPayment | null>(null);
   const [cameraPayment, setCameraPayment] = useState<ProjectPayment | null>(null);
+  const [pendingProof, setPendingProof] = useState<{ pay: ProjectPayment; uri: string } | null>(null);
   const [proofUrls, setProofUrls] = useState<Record<string, string>>({});
   const [unreadChat, setUnreadChat] = useState(0);
 
@@ -149,6 +152,13 @@ export default function ProjectDetailScreen() {
     }
   };
 
+  const confirmProofUpload = async () => {
+    const pending = pendingProof;
+    if (!pending) return;
+    await uploadProofUri(pending.pay, pending.uri);
+    setPendingProof(null);
+  };
+
   const pickProofFromGallery = async (pay: ProjectPayment) => {
     try {
       const res = await launchImageLibrary({
@@ -156,7 +166,7 @@ export default function ProjectDetailScreen() {
         quality: 0.7,
       });
       if (!res.canceled && res.assets[0]) {
-        await uploadProofUri(pay, res.assets[0].uri);
+        setPendingProof({ pay, uri: res.assets[0].uri });
       }
     } catch (e) {
       showPopup({
@@ -350,13 +360,7 @@ export default function ProjectDetailScreen() {
                     {canUploadProof(pay) && (
                       <Pressable
                         disabled={uploading}
-                        onPress={() =>
-                          Alert.alert('Upload Bukti Transfer', 'Ambil dari:', [
-                            { text: 'Kamera', onPress: () => setCameraPayment(pay) },
-                            { text: 'Galeri', onPress: () => void pickProofFromGallery(pay) },
-                            { text: 'Batal', style: 'cancel' },
-                          ])
-                        }
+                        onPress={() => setProofPickerPayment(pay)}
                         style={[styles.dpUploadBtn, { marginTop: 8 }, uploading && { opacity: 0.6 }]}
                       >
                         <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
@@ -390,6 +394,28 @@ export default function ProjectDetailScreen() {
         visible={proofViewer !== null}
         onClose={() => setProofViewer(null)}
       />
+      <OptionPickerDialog
+        visible={proofPickerPayment !== null}
+        title="Upload Bukti Transfer"
+        message="Silahkan pilih sumber foto bukti transfer:"
+        onClose={() => setProofPickerPayment(null)}
+        options={
+          proofPickerPayment
+            ? [
+                {
+                  label: 'Kamera',
+                  icon: 'camera',
+                  onPress: () => setCameraPayment(proofPickerPayment),
+                },
+                {
+                  label: 'Galeri',
+                  icon: 'images',
+                  onPress: () => void pickProofFromGallery(proofPickerPayment),
+                },
+              ]
+            : []
+        }
+      />
       <CameraCapture
         visible={cameraPayment !== null}
         remaining={1}
@@ -397,9 +423,19 @@ export default function ProjectDetailScreen() {
         onDone={(taken) => {
           const target = cameraPayment;
           if (target && taken[0]?.uri) {
-            void uploadProofUri(target, taken[0].uri);
+            setPendingProof({ pay: target, uri: taken[0].uri });
           }
         }}
+      />
+      <ImageConfirmDialog
+        visible={pendingProof !== null}
+        imageUri={pendingProof?.uri ?? null}
+        title="Konfirmasi Bukti Transfer"
+        message="Periksa kembali foto bukti transfer sebelum dikirim ke admin."
+        confirmText="Kirim Bukti"
+        loading={pendingProof !== null && uploadingPaymentId === pendingProof.pay.id}
+        onConfirm={() => void confirmProofUpload()}
+        onCancel={() => setPendingProof(null)}
       />
     </LinearGradient>
   );

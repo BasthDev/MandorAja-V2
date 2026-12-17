@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   FlatList,
   KeyboardAvoidingView,
@@ -21,6 +20,7 @@ import { launchImageLibrary } from '../../lib/imagePicker';
 import GradientHeader from '../../components/GradientHeader';
 import ChatBubble, { type ChatBubbleItem } from '../../components/ChatBubble';
 import CameraCapture from '../../components/CameraCapture';
+import OptionPickerDialog from '../../components/OptionPickerDialog';
 import PhotoViewer from '../../components/PhotoViewer';
 import { showPopup } from '../../components/Popup';
 import { supabase } from '../../lib/supabase';
@@ -88,6 +88,7 @@ export default function ChatScreen() {
     () => (projectId ? (peekChatMessages(projectId)?.length ?? 0) >= CHAT_PAGE_SIZE : false),
   );
   const [error, setError] = useState<string | null>(null);
+  const [attachVisible, setAttachVisible] = useState(false);
   const [cameraVisible, setCameraVisible] = useState(false);
   const [viewerUri, setViewerUri] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -585,13 +586,7 @@ export default function ChatScreen() {
 
           <View style={[styles.composer, { paddingBottom: insets.bottom + 16 }]}>
             <Pressable
-              onPress={() =>
-                Alert.alert('Kirim Gambar', 'Pilih sumber gambar:', [
-                  { text: 'Kamera', onPress: () => setCameraVisible(true) },
-                  { text: 'Galeri', onPress: () => void pickFromGallery() },
-                  { text: 'Batal', style: 'cancel' },
-                ])
-              }
+              onPress={() => setAttachVisible(true)}
               style={styles.attachBtn}
             >
               <Ionicons name="image-outline" size={22} color={Colors.darkNavy} />
@@ -615,6 +610,17 @@ export default function ChatScreen() {
           </View>
         </KeyboardAvoidingView>
       )}
+
+      <OptionPickerDialog
+        visible={attachVisible}
+        title="Kirim Gambar"
+        message="Pilih sumber gambar:"
+        onClose={() => setAttachVisible(false)}
+        options={[
+          { label: 'Kamera', icon: 'camera', onPress: () => setCameraVisible(true) },
+          { label: 'Galeri', icon: 'images', onPress: () => void pickFromGallery() },
+        ]}
+      />
 
       <CameraCapture
         visible={cameraVisible}

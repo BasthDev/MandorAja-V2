@@ -1,6 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -20,6 +19,7 @@ import { Colors } from '../lib/theme';
 import { createProjectRequest, type PickedPhoto } from '../lib/api';
 import MapLocationPicker, { type PickedLocation } from './MapLocationPicker';
 import CameraCapture from './CameraCapture';
+import OptionPickerDialog from './OptionPickerDialog';
 import MorphingLoadingButton, { type MorphButtonState } from './MorphingLoadingButton';
 
 const CATEGORIES = [
@@ -49,6 +49,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     const [inlineError, setInlineError] = useState<string | null>(null);
     const [showMap, setShowMap] = useState(false);
     const [menuVisible, setMenuVisible] = useState(false);
+    const [photoDialogVisible, setPhotoDialogVisible] = useState(false);
     const [showCamera, setShowCamera] = useState(false);
     const isMountedRef = useRef(true);
 
@@ -111,11 +112,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
         setInlineError('Maksimal 5 foto kondisi awal.');
         return;
       }
-      Alert.alert('Tambah Foto Kondisi', 'Silahkan pilih foto untuk menambahkan foto kondisi:', [
-        { text: 'Kamera', onPress: pickFromCamera },
-        { text: 'Galeri', onPress: () => void pickFromGallery() },
-        { text: 'Batal', style: 'cancel' },
-      ]);
+      setPhotoDialogVisible(true);
     };
 
     const submit = async () => {
@@ -320,6 +317,16 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
           onDone={(taken) => appendPhotos(taken)}
         />
 
+        <OptionPickerDialog
+          visible={photoDialogVisible}
+          title="Tambah Foto Kondisi"
+          message="Silahkan pilih foto untuk menambahkan foto kondisi:"
+          onClose={() => setPhotoDialogVisible(false)}
+          options={[
+            { label: 'Kamera', icon: 'camera', onPress: pickFromCamera },
+            { label: 'Galeri', icon: 'images', onPress: () => void pickFromGallery() },
+          ]}
+        />
       </>
     );
   },

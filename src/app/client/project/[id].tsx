@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -28,6 +27,7 @@ import {
 } from '../../../lib/api';
 import { supabase } from '../../../lib/supabase';
 import GradientHeader from '../../../components/GradientHeader';
+import OptionPickerDialog from '../../../components/OptionPickerDialog';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
 import { showPopup } from '../../../components/Popup';
@@ -44,6 +44,7 @@ export default function ProjectDetailScreen() {
   const [quotation, setQuotation] = useState<ApprovedQuotation | null>(null);
   const [payments, setPayments] = useState<ProjectPayment[]>([]);
   const [uploadingPaymentId, setUploadingPaymentId] = useState<string | null>(null);
+  const [proofPickerPayment, setProofPickerPayment] = useState<ProjectPayment | null>(null);
   const [proofUrls, setProofUrls] = useState<Record<string, string>>({});
   const [unreadChat, setUnreadChat] = useState(0);
 
@@ -134,39 +135,7 @@ export default function ProjectDetailScreen() {
     return p.status === 'in_progress' || p.status === 'completed';
   };
 
-  const pickDpImage = (): Promise<string | null> =>
-    new Promise((resolve) => {
-      Alert.alert('Upload Bukti Transfer', 'Pilih sumber foto:', [
-        {
-          text: 'Kamera',
-          onPress: async () => {
-            const perm = await ImagePicker.requestCameraPermissionsAsync();
-            if (!perm.granted) {
-              showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
-              resolve(null);
-              return;
-            }
-            const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
-            resolve(!res.canceled && res.assets[0] ? res.assets[0].uri : null);
-          },
-        },
-        {
-          text: 'Galeri',
-          onPress: async () => {
-            const res = await ImagePicker.launchImageLibraryAsync({
-              mediaTypes: ['images'],
-              quality: 0.7,
-            });
-            resolve(!res.canceled && res.assets[0] ? res.assets[0].uri : null);
-          },
-        },
-        { text: 'Batal', style: 'cancel', onPress: () => resolve(null) },
-      ]);
-    });
-
-  const handleProofUpload = async (pay: ProjectPayment) => {
-    const uri = await pickDpImage();
-    if (!uri) return;
+  const uploadProofUri = async (pay: ProjectPayment, uri: string) => {
     setUploadingPaymentId(pay.id);
     try {
       await submitPaymentProof({ payment: pay, imageUri: uri });
@@ -176,6 +145,28 @@ export default function ProjectDetailScreen() {
       showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal mengunggah bukti transfer' });
     } finally {
       setUploadingPaymentId(null);
+    }
+  };
+
+  const pickProofFromCamera = async (pay: ProjectPayment) => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
+    if (!res.canceled && res.assets[0]) {
+      await uploadProofUri(pay, res.assets[0].uri);
+    }
+  };
+
+  const pickProofFromGallery = async (pay: ProjectPayment) => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.7,
+    });
+    if (!res.canceled && res.assets[0]) {
+      await uploadProofUri(pay, res.assets[0].uri);
     }
   };
 
@@ -362,7 +353,7 @@ export default function ProjectDetailScreen() {
                     {canUploadProof(pay) && (
                       <Pressable
                         disabled={uploading}
-                        onPress={() => handleProofUpload(pay)}
+                        onPress={() => setProofPickerPayment(pay)}
                         style={[styles.dpUploadBtn, { marginTop: 8 }, uploading && { opacity: 0.6 }]}
                       >
                         <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
@@ -395,6 +386,28 @@ export default function ProjectDetailScreen() {
         index={0}
         visible={proofViewer !== null}
         onClose={() => setProofViewer(null)}
+      />
+      <OptionPickerDialog
+        visible={proofPickerPayment !== null}
+        title="Upload Bukti Transfer"
+        message="Silahkan pilih sumber foto bukti transfer:"
+        onClose={() => setProofPickerPayment(null)}
+        options={
+          proofPickerPayment
+            ? [
+                {
+                  label: 'Kamera',
+                  icon: 'camera',
+                  onPress: () => void pickProofFromCamera(proofPickerPayment),
+                },
+                {
+                  label: 'Galeri',
+                  icon: 'images',
+                  onPress: () => void pickProofFromGallery(proofPickerPayment),
+                },
+              ]
+            : []
+        }
       />
     </LinearGradient>
   );

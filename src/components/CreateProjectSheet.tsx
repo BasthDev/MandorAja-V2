@@ -1,6 +1,5 @@
-import React, { forwardRef, useCallback, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -21,7 +20,7 @@ import { createProjectRequest, type PickedPhoto } from '../lib/api';
 import MapLocationPicker, { type PickedLocation } from './MapLocationPicker';
 import CameraCapture from './CameraCapture';
 import OptionPickerDialog from './OptionPickerDialog';
-import PressableButton from './PressableButton';
+import MorphingLoadingButton, { type MorphButtonState } from './MorphingLoadingButton';
 
 const CATEGORIES = [
   'Renovasi',
@@ -46,12 +45,19 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     const [loc, setLoc] = useState<PickedLocation>(DEFAULT_LOC);
     const [hasPickedLocation, setHasPickedLocation] = useState(false);
     const [photos, setPhotos] = useState<PickedPhoto[]>([]);
-    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [btnState, setBtnState] = useState<MorphButtonState>('idle');
     const [inlineError, setInlineError] = useState<string | null>(null);
     const [showMap, setShowMap] = useState(false);
     const [menuVisible, setMenuVisible] = useState(false);
     const [photoDialogVisible, setPhotoDialogVisible] = useState(false);
     const [showCamera, setShowCamera] = useState(false);
+    const isMountedRef = useRef(true);
+
+    useEffect(() => {
+      return () => {
+        isMountedRef.current = false;
+      };
+    }, []);
 
     const snapPoints = React.useMemo(() => ['92%'], []);
 
@@ -106,7 +112,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     };
 
     const submit = async () => {
-      if (isSubmitting) return;
+      if (btnState !== 'idle') return;
       const t = title.trim();
       const d = desc.trim();
       const a = address.trim();
@@ -118,7 +124,7 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
       if (!hasPickedLocation) return setInlineError('Pilih lokasi proyek di peta terlebih dahulu.');
       if (photos.length === 0) return setInlineError('Minimal 1 foto kondisi awal wajib diunggah.');
 
-      setIsSubmitting(true);
+      setBtnState('loading');
       setInlineError(null);
       try {
         await createProjectRequest({
@@ -130,13 +136,17 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
           longitude: loc.longitude,
           photos,
         });
+        if (!isMountedRef.current) return;
+        setBtnState('success');
+        await new Promise((resolve) => setTimeout(resolve, 650));
+        if (!isMountedRef.current) return;
         resetForm();
         onSuccess?.();
         (ref as React.RefObject<BottomSheetModal>)?.current?.dismiss();
+        setBtnState('idle');
       } catch (e) {
         setInlineError(e instanceof Error ? e.message : 'Gagal mengajukan survei.');
-      } finally {
-        setIsSubmitting(false);
+        if (isMountedRef.current) setBtnState('idle');
       }
     };
 
@@ -275,13 +285,13 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
               </ScrollView>
             ) : null}
 
-            <PressableButton onPress={submit} disabled={isSubmitting} style={{ marginTop: 8 }}>
-              {isSubmitting ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Text style={styles.btnText}>Kirim Permintaan Survei</Text>
-              )}
-            </PressableButton>
+            <MorphingLoadingButton
+              state={btnState}
+              idleText="Kirim Permintaan Survei"
+              successText="Permintaan terkirim"
+              onPress={submit}
+              style={{ marginTop: 8 }}
+            />
           </BottomSheetScrollView>
         </BottomSheetModal>
 
@@ -422,10 +432,5 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  btnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
   },
 });

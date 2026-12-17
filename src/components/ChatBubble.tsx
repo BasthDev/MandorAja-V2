@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -27,9 +28,17 @@ export interface ChatBubbleProps {
     item: ChatBubbleItem;
     mine: boolean;
     isFirstInGroup: boolean;
+    onPressImage?: (uri: string) => void;
+    onRetryImage?: (item: ChatBubbleItem) => void;
 }
 
-const ChatBubble = memo(function ChatBubble({ item, mine, isFirstInGroup }: ChatBubbleProps) {
+const ChatBubble = memo(function ChatBubble({
+    item,
+    mine,
+    isFirstInGroup,
+    onPressImage,
+    onRetryImage,
+}: ChatBubbleProps) {
     const bubbleBg = mine ? Colors.primaryRed : '#FFFFFF';
     const isImage = item.messageType === 'image';
     const imageUri = item.imageUrl ?? item.localUri ?? null;
@@ -88,7 +97,20 @@ const ChatBubble = memo(function ChatBubble({ item, mine, isFirstInGroup }: Chat
                 {isImage ? (
                     <View>
                         {imageUri ? (
-                            <Image source={{ uri: imageUri }} style={styles.chatImage} resizeMode="cover" />
+                            <Pressable
+                                disabled={sending || !onPressImage}
+                                onPress={() => onPressImage?.(imageUri)}
+                            >
+                                <Image source={{ uri: imageUri }} style={styles.chatImage} resizeMode="cover" />
+                            </Pressable>
+                        ) : item.imageUrl === null && !sending ? (
+                            <Pressable
+                                onPress={() => onRetryImage?.(item)}
+                                style={[styles.chatImage, styles.chatImagePlaceholder]}
+                            >
+                                <Ionicons name="refresh-outline" size={22} color={Colors.primaryRed} />
+                                <Text style={styles.retryImageText}>Muat ulang foto</Text>
+                            </Pressable>
                         ) : (
                             <View style={[styles.chatImage, styles.chatImagePlaceholder]}>
                                 <ActivityIndicator size="small" color={Colors.primaryRed} />
@@ -228,6 +250,12 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(0,0,0,0.06)',
         alignItems: 'center',
         justifyContent: 'center',
+        gap: 4,
+    },
+    retryImageText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: Colors.primaryRed,
     },
     sendingOverlay: {
         position: 'absolute',

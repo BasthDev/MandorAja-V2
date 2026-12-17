@@ -6,13 +6,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -20,6 +21,7 @@ import GradientHeader from '../../components/GradientHeader';
 import ChatBubble, { type ChatBubbleItem } from '../../components/ChatBubble';
 import CameraCapture from '../../components/CameraCapture';
 import OptionPickerDialog from '../../components/OptionPickerDialog';
+import PhotoViewer from '../../components/PhotoViewer';
 import { supabase } from '../../lib/supabase';
 import {
   CHAT_PAGE_SIZE,
@@ -87,6 +89,8 @@ export default function ChatScreen() {
   const [error, setError] = useState<string | null>(null);
   const [attachVisible, setAttachVisible] = useState(false);
   const [cameraVisible, setCameraVisible] = useState(false);
+  const [viewerUri, setViewerUri] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const retriedRef = useRef<Set<string>>(new Set());
   const listRef = useRef<FlatList<LocalChatMessage>>(null);
 
@@ -278,6 +282,16 @@ export default function ChatScreen() {
     void deliver(msg);
   };
 
+  const handleRetryImage = useCallback(async (msg: LocalChatMessage) => {
+    if (!msg.content) return;
+    const url = await getChatImageSignedUrl(msg.content);
+    if (url) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, imageUrl: url } : m)),
+      );
+    }
+  }, []);
+
   // Auto-retry pesan gagal SEKALI per sesi saat load selesai & app kembali foreground
   const retryFailed = useCallback(() => {
     setMessages((prev) => {
@@ -319,11 +333,23 @@ export default function ChatScreen() {
           const msgType = String(row.message_type ?? 'text');
           let imageUrl: string | null = null;
           if (msgType === 'image' && row.content) {
-            void getChatImageSignedUrl(String(row.content)).then((url) => {
+            const path = String(row.content);
+            const msgId = String(row.id);
+            void getChatImageSignedUrl(path).then((url) => {
               if (url) {
                 setMessages((prev) =>
-                  prev.map((m) => (m.id === String(row.id) ? { ...m, imageUrl: url } : m)),
+                  prev.map((m) => (m.id === msgId ? { ...m, imageUrl: url } : m)),
                 );
+              } else {
+                setTimeout(() => {
+                  void getChatImageSignedUrl(path).then((retryUrl) => {
+                    if (retryUrl) {
+                      setMessages((prev) =>
+                        prev.map((m) => (m.id === msgId ? { ...m, imageUrl: retryUrl } : m)),
+                      );
+                    }
+                  });
+                }, 800);
               }
             });
           }
@@ -395,10 +421,19 @@ export default function ChatScreen() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') retryFailed();
+      if (state === 'active') {
+        void load();
+        retryFailed();
+      }
     });
     return () => sub.remove();
-  }, [retryFailed]);
+  }, [load, retryFailed]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   // Setelah loading selesai → coba kirim ulang pesan pending dari outbox
   useEffect(() => {
@@ -459,6 +494,18 @@ export default function ChatScreen() {
           <Text style={styles.emptyText}>
             {error ?? 'Anda tidak terlibat dalam proyek ini.'}
           </Text>
+          {error ? (
+            <Pressable
+              onPress={() => {
+                setLoading(true);
+                setError(null);
+                void load();
+              }}
+              style={styles.retryBtn}
+            >
+              <Text style={styles.retryBtnText}>Coba Lagi</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : (
         <KeyboardAvoidingView
@@ -471,6 +518,15 @@ export default function ChatScreen() {
             data={inverted}
             keyExtractor={(m) => m.id}
             inverted
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => {
+                  setRefreshing(true);
+                  void load().finally(() => setRefreshing(false));
+                }}
+              />
+            }
             contentContainerStyle={styles.listContent}
             onEndReached={() => {
               if (!loading && !loadingOlder) void loadOlder();
@@ -494,7 +550,13 @@ export default function ChatScreen() {
               const isFirstInGroup = prevChronologicalSenderId !== item.senderId;
               return (
                 <View>
-                  <ChatBubble item={item} mine={mine} isFirstInGroup={isFirstInGroup} />
+                  <ChatBubble
+                    item={item}
+                    mine={mine}
+                    isFirstInGroup={isFirstInGroup}
+                    onPressImage={(uri) => setViewerUri(uri)}
+                    onRetryImage={(m) => void handleRetryImage(m)}
+                  />
                   {item.status === 'failed' && (
                     <Pressable
                       onPress={() => handleResend(item)}
@@ -555,6 +617,13 @@ export default function ChatScreen() {
           if (taken[0]?.uri) void handlePickImage(taken[0].uri);
         }}
       />
+
+      <PhotoViewer
+        urls={viewerUri ? [viewerUri] : []}
+        index={0}
+        visible={Boolean(viewerUri)}
+        onClose={() => setViewerUri(null)}
+      />
     </View>
   );
 }
@@ -564,6 +633,14 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
+  retryBtn: {
+    marginTop: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: Colors.primaryRed,
+  },
+  retryBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
   emptyText: { color: Colors.textSecondary, fontSize: 13, textAlign: 'center' },
   listContent: { paddingHorizontal: 14, paddingVertical: 12 },
   olderSpinner: { marginVertical: 8 },

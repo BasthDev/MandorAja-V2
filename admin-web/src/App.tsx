@@ -231,6 +231,15 @@ export default function App() {
       cfg.type === 'percentage' ? Math.round((base * cfg.value) / 100) : Math.round(cfg.value);
     const total = base + serviceFee;
 
+    const dpAmount = Math.round(total * 0.3);
+    const midAmount = Math.round(total * 0.4);
+    const finalAmount = Math.max(1, total - dpAmount - midAmount);
+    const updatedTerminPlan = [
+      { termin_name: 'DP Awal (30%)', percent: 30, amount_idr: dpAmount },
+      { termin_name: 'Termin Progres 50% (40%)', percent: 40, amount_idr: midAmount },
+      { termin_name: 'Pelunasan 100% (30%)', percent: 30, amount_idr: finalAmount },
+    ];
+
     if (supabase) {
       const { error } = await supabase
         .from('quotations')
@@ -240,7 +249,9 @@ export default function App() {
           fee_value: cfg.value,
           service_fee: serviceFee,
           total_amount: total,
+          termin_plan: updatedTerminPlan,
           admin_approved: true,
+          status: 'sent',
         })
         .eq('id', q.id);
       if (error) {

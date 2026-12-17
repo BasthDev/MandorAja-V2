@@ -625,10 +625,14 @@ export async function submitProjectRab(
       };
     });
 
+    const dpAmount = Math.round(totalAmount * 0.3);
+    const midAmount = Math.round(totalAmount * 0.4);
+    const finalAmount = Math.max(1, totalAmount - dpAmount - midAmount);
+
     const defaultTerminPlan = [
-      { name: 'DP Awal', percent: 30 },
-      { name: 'Termin Progres 50%', percent: 40 },
-      { name: 'Pelunasan 100%', percent: 30 },
+      { termin_name: 'DP Awal (30%)', percent: 30, amount_idr: dpAmount },
+      { termin_name: 'Termin Progres 50% (40%)', percent: 40, amount_idr: midAmount },
+      { termin_name: 'Pelunasan 100% (30%)', percent: 30, amount_idr: finalAmount },
     ];
 
     const { data: quotation, error: qErr } = await supabase
@@ -1106,9 +1110,12 @@ async function attachChatImageUrls(list: ChatMessage[]): Promise<void> {
       message.imageUrl = byPath.get(message.content) ?? null;
     }
   } catch {
-    for (const message of list) {
-      if (message.messageType === 'image' && message.imageUrl === undefined) message.imageUrl = null;
-    }
+    await Promise.all(
+      list.map(async (message) => {
+        if (message.messageType !== 'image' || !message.content || message.imageUrl) return;
+        message.imageUrl = await getChatImageSignedUrl(message.content);
+      }),
+    );
   }
 }
 
@@ -1192,12 +1199,14 @@ export async function sendChatImageMessage(
       .from('chat-images')
       .upload(path, bytes, { contentType: 'image/jpeg' });
     if (upErr) throw upErr;
-    return await insertChatRow({
+    const sent = await insertChatRow({
       project_id: projectId,
       sender_id: user.id,
       message_type: 'image',
       content: path,
     });
+    sent.imageUrl = await getChatImageSignedUrl(path);
+    return sent;
   } catch (e) {
     throw new Error(friendlyError(e, 'Gagal mengirim gambar.'));
   }

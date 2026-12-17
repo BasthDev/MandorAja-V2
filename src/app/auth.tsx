@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -24,17 +23,20 @@ import {
 } from '../lib/api';
 import OtpPinInput from '../components/OtpPinInput';
 import { TextInput as PaperTextInput } from 'react-native-paper';
-import PressableButton from '../components/PressableButton';
+import MorphingLoadingButton, { MorphButtonState } from '../components/MorphingLoadingButton';
 import FadeSlideIn from '../components/FadeSlideIn';
 
 export default function AuthScreen() {
   const [isRegister, setIsRegister] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [btnState, setBtnState] = useState<MorphButtonState>('idle');
+  const [isResending, setIsResending] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [otpCode, setOtpCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  const isLoading = btnState !== 'idle' || isResending;
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -43,9 +45,11 @@ export default function AuthScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
     return () => {
+      isMountedRef.current = false;
       if (cooldownRef.current) clearInterval(cooldownRef.current);
     };
   }, []);
@@ -67,20 +71,20 @@ export default function AuthScreen() {
 
   const showError = (msg: string) => setError(msg);
 
-  const navigateByRole = async () => {
+  const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const resolveRoleRoute = async (): Promise<'/client' | '/mandor' | null> => {
     const r = await getCurrentUserRole();
-    if (r === 'client') {
-      router.replace('/client');
-    } else if (r === 'mandor') {
-      router.replace('/mandor');
-    } else {
-      await signOut();
-      showError('Akun tidak memiliki akses atau belum aktif.');
-    }
+    if (r === 'client') return '/client';
+    if (r === 'mandor') return '/mandor';
+    await signOut();
+    showError('Akun tidak memiliki akses atau belum aktif.');
+    return null;
   };
 
   const submit = async () => {
     if (isLoading) return;
+    setError(null);
     const trimmedEmail = email.trim();
 
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
@@ -107,7 +111,7 @@ export default function AuthScreen() {
         return;
       }
 
-      setIsLoading(true);
+      setBtnState('loading');
       try {
         await signUpWithEmail({
           email: trimmedEmail,
@@ -115,6 +119,10 @@ export default function AuthScreen() {
           fullName: name.trim(),
           normalizedPhone,
         });
+        if (!isMountedRef.current) return;
+        setBtnState('success');
+        await waitMs(550);
+        if (!isMountedRef.current) return;
         setName('');
         setPhone('');
         setPassword('');
@@ -124,19 +132,30 @@ export default function AuthScreen() {
         setIsRegister(false);
         setIsVerifyingOtp(true);
         startCooldown(60);
+        setBtnState('idle');
       } catch (e) {
         showError(e instanceof Error ? e.message : 'Pendaftaran gagal');
-      } finally {
-        setIsLoading(false);
+        if (isMountedRef.current) setBtnState('idle');
       }
     } else {
-      setIsLoading(true);
+      setBtnState('loading');
       try {
         await signInWithEmail(trimmedEmail, password);
-        await navigateByRole();
+        const route = await resolveRoleRoute();
+        if (!isMountedRef.current) return;
+        if (route) {
+          setBtnState('success');
+          await waitMs(550);
+          if (isMountedRef.current) {
+            router.replace(route);
+          }
+        } else {
+          setBtnState('idle');
+        }
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Login gagal';
         if (msg.toLowerCase().includes('belum diverifikasi')) {
+          if (isMountedRef.current) setBtnState('idle');
           setPendingEmail(trimmedEmail);
           setIsVerifyingOtp(true);
           try {
@@ -147,35 +166,44 @@ export default function AuthScreen() {
           startCooldown(60);
         } else {
           showError(msg);
+          if (isMountedRef.current) setBtnState('idle');
         }
-      } finally {
-        setIsLoading(false);
       }
     }
   };
 
   const verifyOtp = async (code?: string) => {
     if (isLoading || !pendingEmail) return;
+    setError(null);
     const token = (code ?? otpCode).trim();
     if (token.length !== 6) {
       showError('Masukkan 6 digit kode OTP dari email Anda.');
       return;
     }
 
-    setIsLoading(true);
+    setBtnState('loading');
     try {
       await verifyEmailOtp(pendingEmail, token);
-      await navigateByRole();
+      const route = await resolveRoleRoute();
+      if (!isMountedRef.current) return;
+      if (route) {
+        setBtnState('success');
+        await waitMs(550);
+        if (isMountedRef.current) {
+          router.replace(route);
+        }
+      } else {
+        setBtnState('idle');
+      }
     } catch (e) {
       showError(e instanceof Error ? e.message : 'Kode OTP salah atau kedaluwarsa.');
-    } finally {
-      setIsLoading(false);
+      if (isMountedRef.current) setBtnState('idle');
     }
   };
 
   const resendOtp = async () => {
     if (isLoading || resendCooldown > 0 || !pendingEmail) return;
-    setIsLoading(true);
+    setIsResending(true);
     try {
       await resendEmailOtp(pendingEmail);
       startCooldown(60);
@@ -183,7 +211,7 @@ export default function AuthScreen() {
       showError(e instanceof Error ? e.message : 'Gagal mengirim ulang kode OTP.');
       startCooldown(60);
     } finally {
-      setIsLoading(false);
+      if (isMountedRef.current) setIsResending(false);
     }
   };
 
@@ -237,17 +265,14 @@ export default function AuthScreen() {
                     verifyOtp(c);
                   }}
                 />
-                <PressableButton
+                <MorphingLoadingButton
+                  state={btnState}
+                  idleText="Verifikasi"
+                  successText="Terverifikasi!"
                   onPress={() => verifyOtp()}
-                  disabled={isLoading}
+                  disabled={isResending}
                   style={{ marginTop: 16 }}
-                >
-                  {isLoading ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <Text style={styles.btnText}>Verifikasi</Text>
-                  )}
-                </PressableButton>
+                />
                 <Pressable
                   onPress={resendOtp}
                   disabled={isLoading || resendCooldown > 0}
@@ -318,13 +343,13 @@ export default function AuthScreen() {
                   />
                 ) : null}
 
-                <PressableButton onPress={submit} disabled={isLoading} style={{ marginTop: 8 }}>
-                  {isLoading ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <Text style={styles.btnText}>{isRegister ? 'Daftar' : 'Masuk'}</Text>
-                  )}
-                </PressableButton>
+                <MorphingLoadingButton
+                  state={btnState}
+                  idleText={isRegister ? 'Daftar' : 'Masuk'}
+                  successText={isRegister ? 'Pendaftaran berhasil!' : 'Sedang masuk...'}
+                  onPress={submit}
+                  style={{ marginTop: 8 }}
+                />
 
                 <Pressable
                   onPress={() => {
@@ -432,11 +457,6 @@ const styles = StyleSheet.create({
   },
   paperInput: {
     backgroundColor: '#fff',
-  },
-  btnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
   },
   linkBtn: {
     alignItems: 'center',

@@ -74,12 +74,18 @@ export default function ProfileScreen() {
 
   const pickAvatar = async () => {
     if (isUploading) return;
-    const result = await launchImageLibrary({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
+    let result;
+    try {
+      result = await launchImageLibrary({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : 'Gagal membuka galeri.', error: true });
+      return;
+    }
     if (result.canceled || result.assets.length === 0) return;
 
     setIsUploading(true);

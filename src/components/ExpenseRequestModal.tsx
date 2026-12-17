@@ -54,23 +54,31 @@ export default function ExpenseRequestModal({
       {
         text: 'Kamera',
         onPress: async () => {
-          const perm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!perm.granted) {
-            showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
-            return;
+          try {
+            const perm = await ImagePicker.requestCameraPermissionsAsync();
+            if (!perm.granted) {
+              showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
+              return;
+            }
+            const res = await launchCamera({ quality: 0.7 });
+            if (!res.canceled && res.assets[0]) setReceiptUri(res.assets[0].uri);
+          } catch (e) {
+            showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal membuka kamera.' });
           }
-          const res = await launchCamera({ quality: 0.7 });
-          if (!res.canceled && res.assets[0]) setReceiptUri(res.assets[0].uri);
         },
       },
       {
         text: 'Galeri',
         onPress: async () => {
-          const res = await launchImageLibrary({
-            mediaTypes: ['images'],
-            quality: 0.7,
-          });
-          if (!res.canceled && res.assets[0]) setReceiptUri(res.assets[0].uri);
+          try {
+            const res = await launchImageLibrary({
+              mediaTypes: ['images'],
+              quality: 0.7,
+            });
+            if (!res.canceled && res.assets[0]) setReceiptUri(res.assets[0].uri);
+          } catch (e) {
+            showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal membuka galeri.' });
+          }
         },
       },
       { text: 'Batal', style: 'cancel' },

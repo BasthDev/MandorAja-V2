@@ -9,6 +9,10 @@ import * as ImagePicker from 'expo-image-picker';
  */
 let activePicker: 'library' | 'camera' | null = null;
 
+// Pengaman: kalau promise native tidak pernah resolve (bug lama), lock
+// dilepas otomatis supaya picker tidak macet permanen sampai app restart.
+const LOCK_TIMEOUT_MS = 120_000;
+
 async function withPickerLock<T>(
   kind: 'library' | 'camera',
   fn: () => Promise<T>,
@@ -21,10 +25,14 @@ async function withPickerLock<T>(
     );
   }
   activePicker = kind;
+  const timer = setTimeout(() => {
+    if (activePicker === kind) activePicker = null;
+  }, LOCK_TIMEOUT_MS);
   try {
     return await fn();
   } finally {
-    activePicker = null;
+    clearTimeout(timer);
+    if (activePicker === kind) activePicker = null;
   }
 }
 

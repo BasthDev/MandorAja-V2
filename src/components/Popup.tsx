@@ -31,7 +31,7 @@ const TYPE_STYLE: Record<PopupType, { icon: keyof typeof Ionicons.glyphMap; bg: 
   info: { icon: 'information-circle', bg: Colors.darkNavy },
 };
 
-const AUTO_DISMISS_MS = 2800;
+const AUTO_DISMISS_MS = 2000;
 
 function PopupToast({ item, onDone }: { item: PopupItem; onDone: () => void }) {
   const insets = useSafeAreaInsets();

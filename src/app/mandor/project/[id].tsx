@@ -315,27 +315,35 @@ export default function MandorProjectDetailScreen() {
       {
         text: 'Kamera',
         onPress: async () => {
-          const perm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!perm.granted) {
-            showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan untuk mengambil foto.' });
-            return;
-          }
-          const res = await launchCamera({ quality: 0.7 });
-          if (!res.canceled && res.assets[0]) {
-            setLogPhotos((prev) => [...prev, res.assets[0].uri]);
+          try {
+            const perm = await ImagePicker.requestCameraPermissionsAsync();
+            if (!perm.granted) {
+              showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan untuk mengambil foto.' });
+              return;
+            }
+            const res = await launchCamera({ quality: 0.7 });
+            if (!res.canceled && res.assets[0]) {
+              setLogPhotos((prev) => [...prev, res.assets[0].uri]);
+            }
+          } catch (e) {
+            showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal membuka kamera.' });
           }
         },
       },
       {
         text: 'Galeri',
         onPress: async () => {
-          const res = await launchImageLibrary({
-            mediaTypes: ['images'],
-            allowsMultipleSelection: true,
-            quality: 0.7,
-          });
-          if (!res.canceled) {
-            setLogPhotos((prev) => [...prev, ...res.assets.map((a) => a.uri)]);
+          try {
+            const res = await launchImageLibrary({
+              mediaTypes: ['images'],
+              allowsMultipleSelection: true,
+              quality: 0.7,
+            });
+            if (!res.canceled) {
+              setLogPhotos((prev) => [...prev, ...res.assets.map((a) => a.uri)]);
+            }
+          } catch (e) {
+            showPopup({ type: 'error', title: 'Gagal', message: e instanceof Error ? e.message : 'Gagal membuka galeri.' });
           }
         },
       },

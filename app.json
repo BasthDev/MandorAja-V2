@@ -42,6 +42,14 @@
           "cameraPermission": "Izinkan MandorAja mengakses kamera untuk mengambil foto kondisi proyek."
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Izinkan MandorAja mengakses foto untuk upload bukti dan dokumentasi proyek.",
+          "cameraPermission": "Izinkan MandorAja mengakses kamera untuk mengambil foto kondisi proyek.",
+          "microphonePermission": false
+        }
+      ],
       "./plugins/withAndroidSigning",
       "./plugins/withTrimPermissions",
       "./plugins/withProguardRules",

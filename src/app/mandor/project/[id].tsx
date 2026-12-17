@@ -14,6 +14,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { launchCamera, launchImageLibrary } from '../../../lib/imagePicker';
 import { Menu, TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from '../../../components/GradientHeader';
 import FadeSlideIn from '../../../components/FadeSlideIn';
@@ -319,7 +320,7 @@ export default function MandorProjectDetailScreen() {
             showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan untuk mengambil foto.' });
             return;
           }
-          const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
+          const res = await launchCamera({ quality: 0.7 });
           if (!res.canceled && res.assets[0]) {
             setLogPhotos((prev) => [...prev, res.assets[0].uri]);
           }
@@ -328,7 +329,7 @@ export default function MandorProjectDetailScreen() {
       {
         text: 'Galeri',
         onPress: async () => {
-          const res = await ImagePicker.launchImageLibraryAsync({
+          const res = await launchImageLibrary({
             mediaTypes: ['images'],
             allowsMultipleSelection: true,
             quality: 0.7,

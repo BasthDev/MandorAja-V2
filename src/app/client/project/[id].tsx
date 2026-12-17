@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -10,7 +11,7 @@ import {
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
+import { launchImageLibrary } from '../../../lib/imagePicker';
 import { Colors } from '../../../lib/theme';
 import FadeSlideIn from '../../../components/FadeSlideIn';
 import type { Project } from '../../../lib/types';
@@ -28,7 +29,6 @@ import {
 import { supabase } from '../../../lib/supabase';
 import GradientHeader from '../../../components/GradientHeader';
 import CameraCapture from '../../../components/CameraCapture';
-import OptionPickerDialog from '../../../components/OptionPickerDialog';
 import ProjectLogTimeline from '../../../components/ProjectLogTimeline';
 import PhotoViewer from '../../../components/PhotoViewer';
 import { showPopup } from '../../../components/Popup';
@@ -45,7 +45,6 @@ export default function ProjectDetailScreen() {
   const [quotation, setQuotation] = useState<ApprovedQuotation | null>(null);
   const [payments, setPayments] = useState<ProjectPayment[]>([]);
   const [uploadingPaymentId, setUploadingPaymentId] = useState<string | null>(null);
-  const [proofPickerPayment, setProofPickerPayment] = useState<ProjectPayment | null>(null);
   const [cameraPayment, setCameraPayment] = useState<ProjectPayment | null>(null);
   const [proofUrls, setProofUrls] = useState<Record<string, string>>({});
   const [unreadChat, setUnreadChat] = useState(0);
@@ -152,7 +151,7 @@ export default function ProjectDetailScreen() {
 
   const pickProofFromGallery = async (pay: ProjectPayment) => {
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
+      const res = await launchImageLibrary({
         mediaTypes: ['images'],
         quality: 0.7,
       });
@@ -351,7 +350,13 @@ export default function ProjectDetailScreen() {
                     {canUploadProof(pay) && (
                       <Pressable
                         disabled={uploading}
-                        onPress={() => setProofPickerPayment(pay)}
+                        onPress={() =>
+                          Alert.alert('Upload Bukti Transfer', 'Ambil dari:', [
+                            { text: 'Kamera', onPress: () => setCameraPayment(pay) },
+                            { text: 'Galeri', onPress: () => void pickProofFromGallery(pay) },
+                            { text: 'Batal', style: 'cancel' },
+                          ])
+                        }
                         style={[styles.dpUploadBtn, { marginTop: 8 }, uploading && { opacity: 0.6 }]}
                       >
                         <Ionicons name="cloud-upload-outline" size={18} color="#fff" />
@@ -384,28 +389,6 @@ export default function ProjectDetailScreen() {
         index={0}
         visible={proofViewer !== null}
         onClose={() => setProofViewer(null)}
-      />
-      <OptionPickerDialog
-        visible={proofPickerPayment !== null}
-        title="Upload Bukti Transfer"
-        message="Silahkan pilih sumber foto bukti transfer:"
-        onClose={() => setProofPickerPayment(null)}
-        options={
-          proofPickerPayment
-            ? [
-                {
-                  label: 'Kamera',
-                  icon: 'camera',
-                  onPress: () => setCameraPayment(proofPickerPayment),
-                },
-                {
-                  label: 'Galeri',
-                  icon: 'images',
-                  onPress: () => void pickProofFromGallery(proofPickerPayment),
-                },
-              ]
-            : []
-        }
       />
       <CameraCapture
         visible={cameraPayment !== null}

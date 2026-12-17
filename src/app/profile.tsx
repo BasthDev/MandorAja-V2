@@ -10,7 +10,7 @@ import {
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
+import { launchImageLibrary } from '../lib/imagePicker';
 import { TextInput as PaperTextInput } from 'react-native-paper';
 import { Colors } from '../lib/theme';
 import { updateProfile, uploadAvatar, getAvatarDisplayUrl } from '../lib/api';
@@ -74,7 +74,7 @@ export default function ProfileScreen() {
 
   const pickAvatar = async () => {
     if (isUploading) return;
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const result = await launchImageLibrary({
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],

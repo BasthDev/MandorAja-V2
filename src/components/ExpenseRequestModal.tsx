@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { launchCamera, launchImageLibrary } from '../lib/imagePicker';
 import { TextInput as PaperInput } from 'react-native-paper';
 import GradientHeader from './GradientHeader';
 import { showPopup } from './Popup';
@@ -58,14 +59,14 @@ export default function ExpenseRequestModal({
             showPopup({ type: 'error', title: 'Izin Diperlukan', message: 'Izin kamera diperlukan.' });
             return;
           }
-          const res = await ImagePicker.launchCameraAsync({ quality: 0.7 });
+          const res = await launchCamera({ quality: 0.7 });
           if (!res.canceled && res.assets[0]) setReceiptUri(res.assets[0].uri);
         },
       },
       {
         text: 'Galeri',
         onPress: async () => {
-          const res = await ImagePicker.launchImageLibraryAsync({
+          const res = await launchImageLibrary({
             mediaTypes: ['images'],
             quality: 0.7,
           });

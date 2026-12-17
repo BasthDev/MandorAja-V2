@@ -1,5 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -12,14 +13,13 @@ import {
   BottomSheetModal,
   BottomSheetScrollView,
 } from '@gorhom/bottom-sheet';
-import * as ImagePicker from 'expo-image-picker';
+import { launchImageLibrary } from '../lib/imagePicker';
 import { Ionicons } from '@expo/vector-icons';
 import { Menu, TextInput as PaperTextInput } from 'react-native-paper';
 import { Colors } from '../lib/theme';
 import { createProjectRequest, type PickedPhoto } from '../lib/api';
 import MapLocationPicker, { type PickedLocation } from './MapLocationPicker';
 import CameraCapture from './CameraCapture';
-import OptionPickerDialog from './OptionPickerDialog';
 import MorphingLoadingButton, { type MorphButtonState } from './MorphingLoadingButton';
 
 const CATEGORIES = [
@@ -49,7 +49,6 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     const [inlineError, setInlineError] = useState<string | null>(null);
     const [showMap, setShowMap] = useState(false);
     const [menuVisible, setMenuVisible] = useState(false);
-    const [photoDialogVisible, setPhotoDialogVisible] = useState(false);
     const [showCamera, setShowCamera] = useState(false);
     const isMountedRef = useRef(true);
 
@@ -94,13 +93,17 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
     };
 
     const pickFromGallery = async () => {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsMultipleSelection: true,
-        quality: 0.75,
-        selectionLimit: 5 - photos.length,
-      });
-      if (!result.canceled) appendPhotos(result.assets);
+      try {
+        const result = await launchImageLibrary({
+          mediaTypes: ['images'],
+          allowsMultipleSelection: true,
+          quality: 0.75,
+          selectionLimit: 5 - photos.length,
+        });
+        if (!result.canceled) appendPhotos(result.assets);
+      } catch (e) {
+        setInlineError(e instanceof Error ? e.message : 'Gagal membuka galeri.');
+      }
     };
 
     const openPhotoMenu = () => {
@@ -108,7 +111,11 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
         setInlineError('Maksimal 5 foto kondisi awal.');
         return;
       }
-      setPhotoDialogVisible(true);
+      Alert.alert('Tambah Foto Kondisi', 'Silahkan pilih foto untuk menambahkan foto kondisi:', [
+        { text: 'Kamera', onPress: pickFromCamera },
+        { text: 'Galeri', onPress: () => void pickFromGallery() },
+        { text: 'Batal', style: 'cancel' },
+      ]);
     };
 
     const submit = async () => {
@@ -313,16 +320,6 @@ const CreateProjectSheet = forwardRef<BottomSheetModal, Props>(
           onDone={(taken) => appendPhotos(taken)}
         />
 
-        <OptionPickerDialog
-          visible={photoDialogVisible}
-          title="Tambah Foto Kondisi"
-          message="Silahkan pilih foto untuk menambahkan foto kondisi:"
-          onClose={() => setPhotoDialogVisible(false)}
-          options={[
-            { label: 'Kamera', icon: 'camera', onPress: pickFromCamera },
-            { label: 'Galeri', icon: 'images', onPress: () => void pickFromGallery() },
-          ]}
-        />
       </>
     );
   },

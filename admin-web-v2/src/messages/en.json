@@ -326,6 +326,12 @@
       "expenseRejectConfirm": "Reject this expense request?",
       "expenseFailed": "Failed to process request",
       "historyTitle": "Payment History",
+      "allTitle": "All Payments",
+      "filterAll": "All",
+      "filterAction": "Needs Action",
+      "emptyFeed": "No payments for this filter.",
+      "kindTermin": "Termin",
+      "kindExpense": "Expense",
       "noHistory": "No payment history yet.",
       "verifiedAt": "verified {date}",
       "title": "Payments & RAB"

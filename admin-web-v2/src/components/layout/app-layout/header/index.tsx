@@ -38,14 +38,9 @@ export default function AppHeader() {
 
           <Link to="/" className="xl:hidden">
             <img
-              className="h-8 w-38.5 dark:hidden"
-              src="/images/logo/logo.svg"
-              alt="Logo"
-            />
-            <img
-              className="hidden h-8 w-38.5 dark:block"
-              src="/images/logo/logo-dark.svg"
-              alt="Logo"
+              src="/images/logo/logo.jpg"
+              alt="MandorAja"
+              className="size-9 rounded-xl object-cover"
             />
           </Link>
 

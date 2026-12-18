@@ -15,24 +15,21 @@ export default function AppSidebarHeader({
         to="/"
         className={cn(
           "flex items-center",
-          !showContent ? "justify-center" : "justify-start",
+          !showContent ? "justify-center" : "justify-start gap-3",
         )}
       >
-        {showContent ? (
-          <>
-            <img
-              className="h-10 w-37.5 dark:hidden"
-              src="/images/logo/logo.svg"
-              alt="Logo"
-            />
-            <img
-              className="hidden h-10 w-37.5 dark:block"
-              src="/images/logo/logo-dark.svg"
-              alt="Logo"
-            />
-          </>
-        ) : (
-          <img src="/images/logo/logo.jpg" alt="Logo" className="size-8 rounded-lg object-cover" />
+        <img
+          src="/images/logo/logo.jpg"
+          alt="MandorAja"
+          className={cn(
+            "rounded-xl object-cover",
+            showContent ? "size-10" : "size-8",
+          )}
+        />
+        {showContent && (
+          <span className="truncate text-base font-bold text-gray-900 dark:text-white">
+            Mandor<span className="text-brand-500">Aja</span>
+          </span>
         )}
       </Link>
     </SidebarHeader>

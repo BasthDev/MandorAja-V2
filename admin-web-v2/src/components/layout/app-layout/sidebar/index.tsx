@@ -88,7 +88,7 @@ export default function AppSidebar() {
           </div>
         </nav>
 
-        <SidebarWidget />
+        <SidebarWidget showContent={showContent} />
       </SidebarContent>
     </Sidebar>
   );

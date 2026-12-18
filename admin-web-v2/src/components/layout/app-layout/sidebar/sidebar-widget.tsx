@@ -1,7 +1,15 @@
 import { useTranslations } from "@/i18n";
 
-export default function SidebarWidget() {
+export default function SidebarWidget({ showContent }: { showContent: boolean }) {
   const t = useTranslations("sidebar.widget");
+
+  if (!showContent) {
+    return (
+      <div className="mx-auto flex justify-center rounded-xl bg-gray-50 px-2 py-3 dark:bg-white/3">
+        <span className="text-[10px] font-bold text-brand-500">v1.0</span>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto rounded-2xl bg-gray-50 px-4 py-5 text-center dark:bg-white/3">

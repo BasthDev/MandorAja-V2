@@ -292,6 +292,12 @@
       "expenseRejectConfirm": "Tolak pengajuan biaya ini?",
       "expenseFailed": "Gagal memproses pengajuan",
       "historyTitle": "Riwayat Pembayaran",
+      "allTitle": "Semua Pembayaran",
+      "filterAll": "Semua",
+      "filterAction": "Perlu Tindakan",
+      "emptyFeed": "Tidak ada pembayaran untuk filter ini.",
+      "kindTermin": "Termin",
+      "kindExpense": "Biaya",
       "noHistory": "Belum ada riwayat pembayaran.",
       "verifiedAt": "verifikasi {date}",
       "title": "Pembayaran & RAB"

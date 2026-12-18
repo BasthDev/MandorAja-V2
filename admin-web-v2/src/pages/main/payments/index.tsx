@@ -4,16 +4,16 @@ import { PageMeta } from "@/components/shared/page-meta";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import PaymentProofThumb from "@/components/shared/payment-proof-thumb";
 import StorageGallery from "@/components/shared/storage-gallery";
-import { StatusBadge } from "@/pages/main/projects";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { AlertIcon, BanknoteUndoIcon, CheckCircleIcon, DocIcon } from "@/icons";
+import { AlertIcon, BanknoteUndoIcon } from "@/icons";
 import { useAdminData, type FeeConfig } from "@/lib/admin-data";
-import type { ProjectStatus } from "@/lib/types";
+import type { ExpenseRow, PaymentRow } from "@/lib/types";
 import { useTranslations } from "@/i18n";
-import { formatDateTimeID, formatIDR } from "@/utils/format";
+import { cn } from "@/utils";
+import { formatIDR } from "@/utils/format";
 
 function SectionCard({
   icon,
@@ -37,6 +37,18 @@ function SectionCard({
   );
 }
 
+type FeedItem =
+  | { kind: "payment"; id: string; at: string; pay: PaymentRow }
+  | { kind: "expense"; id: string; at: string; exp: ExpenseRow };
+
+function statusColor(status: string) {
+  if (status === "verified" || status === "approved") return "success";
+  if (status === "rejected") return "error";
+  if (status === "refunded" || status === "pending" || status === "pending_verification")
+    return "warning";
+  return "gray";
+}
+
 export default function PaymentsPage() {
   const t = useTranslations("mandor");
   const {
@@ -54,6 +66,7 @@ export default function PaymentsPage() {
   const [feeConfig, setFeeConfig] = useState<Record<string, FeeConfig>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [feedFilter, setFeedFilter] = useState<"all" | "action">("all");
 
   const pendingQuotations = useMemo(
     () =>
@@ -66,23 +79,34 @@ export default function PaymentsPage() {
       ),
     [quotations],
   );
-  const pendingPayments = payments.filter((p) => p.status === "pending_verification");
-  const awaitingDp = projects.filter((p) => p.status === "awaiting_dp");
-  const pendingExpenses = expenses.filter((e) => e.status === "pending");
-  // Riwayat: semua pembayaran yang sudah melewati antrean (verified/rejected/refunded/cancelled)
-  const paymentHistory = payments.filter(
-    (p) => p.status !== "unpaid" && p.status !== "pending_verification",
-  );
-  // Tagihan yang belum dibayar client:
-  // - awaiting_dp → hanya termin 1 (DP) yang bisa ditagih saat ini
-  // - in_progress/completed → semua termin unpaid (termin 1 sudah verified)
-  const unpaidTermin = payments.filter((pay) => {
-    if (pay.status !== "unpaid") return false;
-    const proj = projects.find((p) => p.id === pay.project_id);
-    if (!proj) return false;
-    if (proj.status === "awaiting_dp") return Number(pay.termin_order) === 1;
-    return proj.status === "in_progress" || proj.status === "completed";
-  });
+
+  // Satu feed gabungan: semua termin/DP + pengajuan biaya, urut terbaru.
+  const feedItems = useMemo<FeedItem[]>(() => {
+    const items: FeedItem[] = [
+      ...payments.map<FeedItem>((p) => ({
+        kind: "payment",
+        id: p.id,
+        at: p.created_at ?? "",
+        pay: p,
+      })),
+      ...expenses.map<FeedItem>((e) => ({
+        kind: "expense",
+        id: e.id,
+        at: e.created_at ?? "",
+        exp: e,
+      })),
+    ];
+    return items.sort((a, b) => b.at.localeCompare(a.at));
+  }, [payments, expenses]);
+
+  const isActionable = (item: FeedItem) =>
+    item.kind === "payment"
+      ? item.pay.status === "pending_verification"
+      : item.exp.status === "pending";
+
+  const actionCount = feedItems.filter(isActionable).length;
+  const visibleItems =
+    feedFilter === "action" ? feedItems.filter(isActionable) : feedItems;
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setActionError(null);
@@ -92,6 +116,12 @@ export default function PaymentsPage() {
       setActionError(e instanceof Error ? e.message : fallback);
     }
   };
+
+  const thumbPlaceholder = (label: string) => (
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-[9px] text-gray-400 dark:bg-white/5">
+      {label}
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -219,146 +249,121 @@ export default function PaymentsPage() {
         )}
       </SectionCard>
 
-      {/* Verifikasi Termin */}
-      <SectionCard
-        icon={<BanknoteUndoIcon className="size-4" />}
-        title={t("payments.verifyTitle")}
-      >
-        <div className="divide-y divide-gray-100 dark:divide-gray-800">
-          {pendingPayments.length === 0 ? (
-            <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-              {t("payments.noPendingPayment")}
-            </p>
-          ) : (
-            pendingPayments.map((pay) => {
-              const proj = projects.find((p) => p.id === pay.project_id);
-              return (
-                <div
-                  key={pay.id}
-                  className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"
-                >
-                  <div className="flex min-w-0 items-center gap-4">
-                    {pay.proof_image_path ? (
-                      <PaymentProofThumb path={pay.proof_image_path} />
-                    ) : (
-                      <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-gray-100 text-[10px] text-gray-400 dark:bg-white/5">
-                        {t("payments.noProof")}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-gray-900 dark:text-white/90">
-                        {proj?.title ?? pay.project_id}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {pay.termin_name} • {formatIDR(pay.amount)}
-                        {Number(pay.upload_attempt_count ?? 0) > 0 &&
-                          ` • ${t("common.uploadAttempt", { n: Number(pay.upload_attempt_count) })}`}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
-                      onClick={() => run(() => rejectPayment(pay), t("payments.rejectFailed"))}
-                    >
-                      {t("payments.reject")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => run(() => verifyPayment(pay), t("payments.verifyFailed"))}
-                    >
-                      {pay.termin_order === 1
-                        ? t("payments.verifyAndStart")
-                        : t("payments.verify")}
-                    </Button>
-                  </div>
-                </div>
-              );
-            })
-          )}
+      {/* Semua Pembayaran — termin/DP, pengajuan biaya & riwayat dalam satu feed */}
+      <SectionCard icon={<BanknoteUndoIcon className="size-4" />} title={t("payments.allTitle")}>
+        <div className="mb-3 flex flex-wrap gap-2">
+          {(
+            [
+              { key: "all", label: t("payments.filterAll"), count: feedItems.length },
+              { key: "action", label: t("payments.filterAction"), count: actionCount },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setFeedFilter(f.key)}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs font-medium transition",
+                feedFilter === f.key
+                  ? "border-brand-500 bg-brand-50 text-brand-600 dark:border-brand-400 dark:bg-brand-500/15 dark:text-brand-400"
+                  : "border-gray-200 text-gray-500 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-white/5",
+              )}
+            >
+              {f.label}
+              <span className="ms-1.5 text-[10px] opacity-70">{f.count}</span>
+            </button>
+          ))}
         </div>
 
-        {awaitingDp.length > 0 && (
-          <div className="border-t border-gray-100 pt-3 dark:border-gray-800">
-            <p className="mb-2 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
-              {t("payments.awaitingDpUpload")}
-            </p>
-            <div className="space-y-2">
-              {awaitingDp.map((p) => (
-                <div key={p.id} className="flex items-center justify-between text-sm">
-                  <span className="truncate text-gray-700 dark:text-gray-300">{p.title}</span>
-                  <StatusBadge status={p.status as ProjectStatus} />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {unpaidTermin.length > 0 && (
-          <div className="border-t border-gray-100 pt-3 dark:border-gray-800">
-            <p className="mb-2 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
-              {t("payments.unpaidTermin")}
-            </p>
-            <div className="space-y-2">
-              {unpaidTermin.map((pay) => {
-                const proj = projects.find((p) => p.id === pay.project_id);
-                return (
-                  <Link
-                    key={pay.id}
-                    to={`/projects/${pay.project_id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-sm transition hover:bg-gray-50 dark:hover:bg-white/5"
-                  >
-                    <span className="min-w-0 truncate text-gray-700 dark:text-gray-300">
-                      {proj?.title ?? pay.project_id} — {pay.termin_name}
-                    </span>
-                    <span className="ms-2 flex shrink-0 items-center gap-2">
-                      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        {formatIDR(pay.amount)}
-                      </span>
-                      <Badge variant="light" color="gray" className="border text-[10px]">
-                        {t(`paymentStatus.${pay.status}`)}
-                      </Badge>
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </SectionCard>
-
-      {/* Pengajuan Biaya */}
-      <SectionCard icon={<DocIcon className="size-4" />} title={t("payments.expensesTitle")}>
-        {pendingExpenses.length === 0 ? (
-          <p className="py-4 text-center text-sm text-gray-500 dark:text-gray-400">
-            {t("payments.noPendingExpense")}
+        {visibleItems.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            {t("payments.emptyFeed")}
           </p>
         ) : (
           <div className="divide-y divide-gray-100 dark:divide-gray-800">
-            {pendingExpenses.map((exp) => {
+            {visibleItems.map((item) => {
+              if (item.kind === "payment") {
+                const pay = item.pay;
+                const proj = projects.find((p) => p.id === pay.project_id);
+                const pending = pay.status === "pending_verification";
+                return (
+                  <div
+                    key={pay.id}
+                    className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      {pay.proof_image_path ? (
+                        <PaymentProofThumb path={pay.proof_image_path} className="h-10 w-10" />
+                      ) : (
+                        thumbPlaceholder(t("payments.noProof"))
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-gray-900 dark:text-white/90">
+                          {proj?.title ?? pay.project_id}
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          {pay.termin_name} • {formatIDR(pay.amount)}
+                          {Number(pay.upload_attempt_count ?? 0) > 0 &&
+                            ` • ${t("common.uploadAttempt", { n: Number(pay.upload_attempt_count) })}`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <Badge variant="light" color="info" className="border text-[10px]">
+                        {pay.termin_order === 1 ? "DP" : t("payments.kindTermin")}
+                      </Badge>
+                      <Badge
+                        variant="light"
+                        color={statusColor(pay.status)}
+                        className="border text-[10px]"
+                      >
+                        {t(`paymentStatus.${pay.status}`)}
+                      </Badge>
+                      {pending && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
+                            onClick={() => run(() => rejectPayment(pay), t("payments.rejectFailed"))}
+                          >
+                            {t("payments.reject")}
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => run(() => verifyPayment(pay), t("payments.verifyFailed"))}
+                          >
+                            {pay.termin_order === 1
+                              ? t("payments.verifyAndStart")
+                              : t("payments.verify")}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              const exp = item.exp;
               const proj = projects.find((p) => p.id === exp.project_id);
               const mandor = users.find((u) => u.id === exp.requested_by);
+              const pending = exp.status === "pending";
               return (
                 <div
                   key={exp.id}
-                  className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"
+                  className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="flex min-w-0 items-center gap-4">
+                  <div className="flex min-w-0 items-center gap-3">
                     {exp.receipt_path ? (
                       <StorageGallery
                         bucket="expense-receipts"
                         paths={[exp.receipt_path]}
-                        thumbClass="h-16 w-16"
+                        thumbClass="h-10 w-10"
                       />
                     ) : (
-                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-[10px] text-gray-400 dark:bg-white/5">
-                        {t("detail.noReceipt")}
-                      </div>
+                      thumbPlaceholder(t("detail.noReceipt"))
                     )}
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-gray-900 dark:text-white/90">
+                      <p className="truncate text-sm font-medium text-gray-900 dark:text-white/90">
                         {proj?.title ?? exp.project_id}
                       </p>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -370,77 +375,40 @@ export default function PaymentsPage() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
-                      onClick={() =>
-                        run(() => reviewExpense(exp, false), t("payments.expenseFailed"))
-                      }
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Badge variant="light" color="warning" className="border text-[10px]">
+                      {t("payments.kindExpense")}
+                    </Badge>
+                    <Badge
+                      variant="light"
+                      color={statusColor(exp.status)}
+                      className="border text-[10px]"
                     >
-                      {t("payments.reject")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        run(() => reviewExpense(exp, true), t("payments.expenseFailed"))
-                      }
-                    >
-                      {t("common.approve")}
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </SectionCard>
-
-      {/* Riwayat Pembayaran */}
-      <SectionCard icon={<CheckCircleIcon className="size-4" />} title={t("payments.historyTitle")}>
-        {paymentHistory.length === 0 ? (
-          <p className="py-4 text-center text-sm text-gray-500 dark:text-gray-400">
-            {t("payments.noHistory")}
-          </p>
-        ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-800">
-            {paymentHistory.map((pay) => {
-              const proj = projects.find((p) => p.id === pay.project_id);
-              const badgeColor =
-                pay.status === "verified"
-                  ? "success"
-                  : pay.status === "rejected"
-                    ? "error"
-                    : pay.status === "refunded"
-                      ? "warning"
-                      : "gray";
-              return (
-                <div
-                  key={pay.id}
-                  className="flex items-center justify-between gap-3 py-3"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    {pay.proof_image_path ? (
-                      <PaymentProofThumb path={pay.proof_image_path} className="h-10 w-10" />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-[9px] text-gray-400 dark:bg-white/5">
-                        {t("payments.noProof")}
-                      </div>
+                      {t(`expenseStatus.${exp.status}`)}
+                    </Badge>
+                    {pending && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/30 dark:text-red-400"
+                          onClick={() =>
+                            run(() => reviewExpense(exp, false), t("payments.expenseFailed"))
+                          }
+                        >
+                          {t("payments.reject")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            run(() => reviewExpense(exp, true), t("payments.expenseFailed"))
+                          }
+                        >
+                          {t("common.approve")}
+                        </Button>
+                      </>
                     )}
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-gray-900 dark:text-white/90">
-                        {proj?.title ?? pay.project_id}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {pay.termin_name} • {formatIDR(pay.amount)}
-                        {pay.verified_at && ` • ${t("payments.verifiedAt", { date: formatDateTimeID(pay.verified_at) })}`}
-                      </p>
-                    </div>
                   </div>
-                  <Badge variant="light" color={badgeColor} className="shrink-0 border text-[10px]">
-                    {t(`paymentStatus.${pay.status}`)}
-                  </Badge>
                 </div>
               );
             })}

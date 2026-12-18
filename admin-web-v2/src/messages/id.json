@@ -317,7 +317,8 @@
       "loginFailed": "Login gagal",
       "invalidCredentials": "Email atau kata sandi salah",
       "notAdmin": "Akun ini bukan Admin atau tidak aktif.",
-      "checking": "Memeriksa sesi admin..."
+      "checking": "Memeriksa sesi admin...",
+      "rightTagline": "Platform manajemen proyek konstruksi MandorAja"
     }
   }
 }

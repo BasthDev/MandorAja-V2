@@ -103,6 +103,19 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
+  // Auto-refresh: data hanya di-fetch sekali saat login — poll berkala +
+  // refetch saat tab kembali fokus supaya pembayaran/bukti baru langsung tampil.
+  useEffect(() => {
+    if (!session) return;
+    const interval = setInterval(() => void fetchData(), 30000);
+    const onFocus = () => void fetchData();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [session]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabase) return;

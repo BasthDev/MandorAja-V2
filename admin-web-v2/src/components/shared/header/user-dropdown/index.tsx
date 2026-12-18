@@ -16,7 +16,7 @@ import { getLanguage, languages } from "@/i18n/languages";
 import type { Locale } from "@/i18n/routing";
 import { ChevronDownIcon, GlobeIcon, LogOutIcon } from "@/icons";
 import { useAuth } from "@/contexts/auth";
-import { cn, getInitials } from "@/utils";
+import { cn } from "@/utils";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
@@ -49,8 +49,12 @@ export default function UserDropdown() {
     <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
       <DropdownMenuTrigger className="dropdown-toggle flex items-center text-gray-700 dark:text-gray-400">
         <Avatar className="me-3 h-11 w-11 overflow-hidden rounded-lg">
-          <AvatarFallback className="rounded-lg bg-brand-50 text-sm font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
-            {getInitials(displayName)}
+          <AvatarFallback className="rounded-lg bg-white p-1.5 dark:bg-white">
+            <img
+              src="/images/logo/logo-icon.svg"
+              alt="MandorAja"
+              className="size-full"
+            />
           </AvatarFallback>
         </Avatar>
 

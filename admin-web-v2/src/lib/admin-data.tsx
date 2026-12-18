@@ -91,6 +91,19 @@ export function AdminDataProvider({ children }: { children: ReactNode }) {
     void fetchData();
   }, [demo, fetchData]);
 
+  // Auto-refresh: poll berkala + refetch saat tab kembali fokus supaya
+  // pembayaran/bukti baru langsung tampil tanpa reload manual.
+  useEffect(() => {
+    if (demo || !session) return;
+    const interval = setInterval(() => void fetchData(), 30000);
+    const onFocus = () => void fetchData();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [demo, session, fetchData]);
+
   const assignMandor = useCallback(
     async (projectId: string, mandorId: string) => {
       const existing = projects.find((p) => p.id === projectId);

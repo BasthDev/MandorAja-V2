@@ -1,0 +1,5 @@
+<svg width="200" height="48" viewBox="0 0 200 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="44" height="44" y="2" rx="11" fill="#C81E2B"/>
+<path d="M12 34V14h4.4l7.6 10V14H28v20h-4.4l-7.6-10V34H12z" fill="white"/>
+<text x="56" y="33" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="700" fill="#FFFFFF">Mandor<tspan fill="#FF6B76">Aja</tspan></text>
+</svg>

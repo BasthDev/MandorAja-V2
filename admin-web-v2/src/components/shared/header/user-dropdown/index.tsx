@@ -49,11 +49,11 @@ export default function UserDropdown() {
     <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
       <DropdownMenuTrigger className="dropdown-toggle flex items-center text-gray-700 dark:text-gray-400">
         <Avatar className="me-3 h-11 w-11 overflow-hidden rounded-lg">
-          <AvatarFallback className="rounded-lg bg-white p-1.5 dark:bg-white">
+          <AvatarFallback className="rounded-lg bg-white p-0.5 dark:bg-white">
             <img
-              src="/images/logo/logo-icon.svg"
+              src="/images/logo/logo.jpg"
               alt="MandorAja"
-              className="size-full"
+              className="size-full rounded-md object-cover"
             />
           </AvatarFallback>
         </Avatar>

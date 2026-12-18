@@ -32,7 +32,7 @@ export default function AppSidebarHeader({
             />
           </>
         ) : (
-          <img src="/images/logo/logo-icon.svg" alt="Logo" className="size-8" />
+          <img src="/images/logo/logo.jpg" alt="Logo" className="size-8 rounded-lg object-cover" />
         )}
       </Link>
     </SidebarHeader>
